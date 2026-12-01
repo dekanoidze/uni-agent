@@ -1,0 +1,9 @@
+﻿pypdf
+python-dotenv
+pydantic>=2
+numpy
+sentence-transformers
+google-genai
+langgraph
+langgraph-checkpoint-sqlite
+pytest

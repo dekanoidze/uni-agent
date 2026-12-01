@@ -1,0 +1,11 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+chroma_db/
+*.sqlite3
+*.db
+.cache/
+.env.*
+.cache_run_*.log
