@@ -24,8 +24,14 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
 - Not done: demo UI, 5-minute talk script, Q&A prep sheet, router accuracy run, held-out test set.
 
 ## Run
+Interactive menu (pick a mode, then type your text): double-click `run.bat`, or in PowerShell:
 ```powershell
 $env:PYTHONPATH="src"; $env:PYTHONIOENCODING="utf-8"
+.\.venv\Scripts\python.exe -m uniagent.cli
+```
+
+Other commands:
+```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m uniagent.agent "საქართველოს პარლამენტი ორპალატიანია." --mode claim
 .\.venv\Scripts\python.exe -m uniagent.run_hard_eval
