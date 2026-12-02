@@ -9,3 +9,6 @@ chroma_db/
 .cache/
 .env.*
 .cache_run_*.log
+
+# Local working notes (not published)
+docs/

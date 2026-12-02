@@ -18,9 +18,9 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
 ## Status (end of day 1, 2026-12-01)
 - Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes,
   evaluation sets (52 questions, 36 claims, 17 situations, 18 hard questions), tests (36 passing).
-- Results: see `eval/*_report.md` and `docs/05-resume-notes.md`. Hard sets: 66/71 (agent-v2).
+- Results: see `eval/*_report.md`. Hard sets: 66/71 (agent-v2).
 - Known caveat: the agent-v3 prompt contains hints written for specific hard-set items. Do not
-  report its 5/5 spot check as a general result. See "Next session" in `docs/05-resume-notes.md`.
+  report its 5/5 spot check as a general result.
 - Not done: demo UI, 5-minute talk script, Q&A prep sheet, router accuracy run, held-out test set.
 
 ## Run
@@ -31,6 +31,3 @@ $env:PYTHONPATH="src"; $env:PYTHONIOENCODING="utf-8"
 .\.venv\Scripts\python.exe -m uniagent.run_hard_eval
 ```
 Put `GEMINI_API_KEY=...` in a local `.env` file (it is git-ignored and must never be committed).
-
-## Docs
-`docs/01-agent-research.md`, `02-idea-brainstorm.md`, `03-grading-rubric.md`, `04-model-decision.md`, `05-resume-notes.md`.
