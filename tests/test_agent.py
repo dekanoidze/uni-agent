@@ -233,3 +233,16 @@ def test_verify_node_snaps_near_miss_condition_quote(monkeypatch):
     out = agent.verify_node(state)
     assert out["verified"], out["error"]
     assert out["payload"]["conditions"][0]["quote"] in " ".join(ART.split())
+
+
+def test_pending_condition_gives_conditional_for_claims_but_wrong_detail_still_contradicts():
+    pend = ConditionCheck(status="pending", article_number=1, quote="x")
+    assert verdict_from_conditions("claim", [ConditionCheck(status="met"), pend]) == "conditional"
+    assert verdict_from_conditions("claim", [ConditionCheck(status="not_met"), pend]) == "contradicted"
+    assert verdict_from_conditions("situation", [ConditionCheck(status="met"), pend]) == "unclear"
+
+
+def test_pending_condition_needs_a_quote():
+    pl = _p(answer="x", conditions=[{"id": "c1", "text": "t", "status": "pending", "article_number": 13, "quote": ""}])
+    ok, err = agent._verify_conditions(pl, ARTICLES)
+    assert not ok and "needs a quote" in err
