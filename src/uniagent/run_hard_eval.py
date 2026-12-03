@@ -68,11 +68,20 @@ SETS = [
 ]
 
 
+HELDOUT_SETS = [
+    ("claims", "heldout_claims.jsonl", "claim", "claim", score_claim),
+    ("situations", "heldout_scenarios.jsonl", "situation", "situation", score_situation),
+    ("hard questions", "heldout_questions.jsonl", "ask", "question", score_hard),
+]
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = argv if argv is not None else sys.argv[1:]
     route = "--route" in argv
+    heldout = "--heldout" in argv
+    prefix = "heldout" if heldout else "hard"
     results, out_rows = {}, []
-    for label, fname, mode, text_key, scorer in SETS:
+    for label, fname, mode, text_key, scorer in (HELDOUT_SETS if heldout else SETS):
         rows = []
         for row in _load(fname):
             st = agent.run(row[text_key] if text_key in row else row["situation"], None if route else mode)
@@ -88,10 +97,10 @@ def main(argv: list[str] | None = None) -> None:
                   f"{' missing=' + str(r['missing']) if r.get('missing') else ''}", flush=True)
         results[label] = rows
 
-    (EVAL / "hard_results.jsonl").write_text(
+    (EVAL / f"{prefix}_results.jsonl").write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in out_rows) + "\n", encoding="utf-8")
 
-    md = ["# Hard-set results", "", f"Mode selection: {'router' if route else 'forced (correct mode given)'}", "",
+    md = [f"# {'Held-out' if heldout else 'Hard'}-set results", "", f"Mode selection: {'router' if route else 'forced (correct mode given)'}", "",
           "| Set | Correct | Verified (quotes real) | Citation hits gold | Fell back to refusal |", "|---|---|---|---|---|"]
     for label, rows in results.items():
         cites = [r["citation_ok"] for r in rows if r["citation_ok"] is not None]
@@ -114,7 +123,7 @@ def main(argv: list[str] | None = None) -> None:
                 extra = f", missing {r['missing']}" if r.get("missing") else ""
                 why = f"; verifier said: {r['verify_errors'][-1]}" if r.get("fell_back") and r.get("verify_errors") else ""
                 md.append(f"- **{r['id']}** got {r['got']}, expected {r['expected']}{extra}{why}")
-    (EVAL / "hard_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (EVAL / f"{prefix}_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n" + "\n".join(md[:12]))
 
 
