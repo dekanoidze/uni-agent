@@ -41,6 +41,14 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
   contaminated. Held-out **43/45**, identical to v9 (fixed none, broke none); hc01 now "contradicted" (was
   "not_addressed"), hc16 still "not_addressed", both expected "conditional". The rule helps the transitional type only;
   hc16 is a skipped condition, a different failure.
+- **Chunking experiments** (`eval/chunk_ablation_report.md`, offline, 132 items). Retrieval recall does not improve with
+  smaller chunks: whole articles (78 chunks) 130/132 with all gold articles in the top 5; 500-character sentence windows
+  with 100 overlap (226 chunks) 129/132; paragraphs (318) 129/132. What smaller chunks change is the text sent to the model:
+  about 3,400 characters (chunk plus neighbours) instead of about 7,150, 53% less. End-to-end test of that mode
+  (`UNIAGENT_CHUNKING=window`, saved as `eval/baselines/window_*.jsonl`): dev 68/71 vs 70/71 for whole articles (broke
+  c11 and s12, fixed none; the needed text was present in both contexts, so this looks like run-to-run variation, not
+  truncation), held-out 43/45, identical to whole articles. Conclusion: less context, same measured accuracy on held-out;
+  not better, so whole articles stay the default. The mode is kept as an option for larger corpora.
 - Pattern across both sets: the agent is strong on direct facts, numbers and refusals, and weak at (a) conditions or
   exceptions inside an article and (b) saying "unclear" instead of assuming a missing fact.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
