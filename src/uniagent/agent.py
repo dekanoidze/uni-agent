@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from uniagent import answer as base
-from uniagent.retrieve import load_articles, retrieve_with_context
+from uniagent.retrieve import chunking_mode, load_articles, retrieve_with_context
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / ".cache" / "agent"
@@ -388,7 +388,8 @@ def _extract_json(text: str) -> str:
 
 def _cache_path(*parts: object) -> Path:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256("\0".join([PROMPT_VERSION, THINKING_LEVEL, *map(str, parts)]).encode("utf-8")).hexdigest()[:24]
+    tag = [] if chunking_mode() == "article" else [f"chunking={chunking_mode()}"]
+    key = hashlib.sha256("\0".join([PROMPT_VERSION, THINKING_LEVEL, *tag, *map(str, parts)]).encode("utf-8")).hexdigest()[:24]
     return CACHE_DIR / f"{key}.json"
 
 
