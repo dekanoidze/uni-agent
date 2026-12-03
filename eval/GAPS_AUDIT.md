@@ -16,6 +16,17 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
 - History: v4 67/71; v5 66/71 and 64/71 on a second run (`variance_report.md`; v5's minimum quote length rejected correct
   short quotes); v6 67/71; v7 67/71. The claims and situations prompts did not change between v6 and v7, yet c28 flipped
   (and c09, c21, c30 behaved differently): the spread between runs is a few items, so 66 to 67 means the same level.
+- **Held-out set** (`eval/heldout_*.jsonl`, 18 claims, 12 situations, 15 questions; written from article text before any
+  run and committed first as `93844f5`; run once on `agent-v7`; never used for tuning): **41/45**
+  (claims 17/18, situations 9/12, questions 15/15; every quote verified, no fallbacks, all gold articles cited).
+  Misses: hc16 (the conditional claim about who may call an extraordinary session: the model said "supported" and
+  skipped the condition, the same weakness as c30), hs11 and hs12 (labelled unclear because the scenario does not say
+  whether the government made the required submission or whether parliament ratified; the model assumed the missing
+  fact and answered unlawful), hs02 (labelled lawful; the model said unclear, which is defensible because Art. 39(2)
+  also requires parliament's consent within 48 hours and the scenario does not say what happened after notification).
+  The hs02 label is arguable. Small set, one run, labels written by one person (the assistant), so treat as indicative.
+- Pattern across both sets: the agent is strong on direct facts, numbers and refusals, and weak at (a) conditions or
+  exceptions inside an article and (b) saying "unclear" instead of assuming a missing fact.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
   correct), h16 (keyword check).
 - Earlier history: v2 scored 66/71; v3 reached 5/5 on its misses only by naming those items in the prompt,
