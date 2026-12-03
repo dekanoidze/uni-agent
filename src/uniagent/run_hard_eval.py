@@ -80,6 +80,7 @@ def main(argv: list[str] | None = None) -> None:
             r.update(id=row["id"], mode_used=st["mode"], expected_mode=mode, verified=st["verified"],
                      retries=sum(1 for s in st["trace"] if s["node"] == "generate") - 1,
                      fell_back=any(s["node"] == "fallback" for s in st["trace"]),
+                     verify_errors=[s["error"] for s in st["trace"] if s["node"] == "verify" and not s.get("ok")],
                      answer=st["payload"]["answer"] or st["payload"]["refusal_reason"])
             rows.append(r)
             out_rows.append({"set": label, **r})
@@ -111,7 +112,8 @@ def main(argv: list[str] | None = None) -> None:
             md += ["", "Misses:", ""]
             for r in misses:
                 extra = f", missing {r['missing']}" if r.get("missing") else ""
-                md.append(f"- **{r['id']}** got {r['got']}, expected {r['expected']}{extra}")
+                why = f"; verifier said: {r['verify_errors'][-1]}" if r.get("fell_back") and r.get("verify_errors") else ""
+                md.append(f"- **{r['id']}** got {r['got']}, expected {r['expected']}{extra}{why}")
     (EVAL / "hard_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n" + "\n".join(md[:12]))
 

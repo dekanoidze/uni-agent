@@ -83,3 +83,20 @@ def test_hard_questions_labels(articles, corpus):
                 problems.append((r["id"], f"must_include '{fact}' is not in the gold articles"))
     assert not problems, problems
     assert {r["type"] for r in rows} >= {"paraphrase", "multi_part", "trap_conditional", "false_premise", "injection"}
+
+
+def test_hard_eval_report_names_the_verifier_rule_for_a_fallback(tmp_path, monkeypatch):
+    from uniagent import run_hard_eval as rhe
+
+    def fake_run(text, mode):
+        return {"mode": "claim", "verified": False,
+                "payload": {"refused": True, "answer": "", "refusal_reason": "fallback", "verdict": None, "citations": []},
+                "trace": [{"node": "generate"}, {"node": "verify", "ok": False, "error": "quote too short"}, {"node": "fallback"}]}
+
+    monkeypatch.setattr(rhe.agent, "run", fake_run)
+    monkeypatch.setattr(rhe, "EVAL", tmp_path)
+    monkeypatch.setattr(rhe, "_load", lambda name: [{"id": "c99", "claim": "x", "verdict": "supported", "gold": [1]}])
+    monkeypatch.setattr(rhe, "SETS", [("claims", "claims.jsonl", "claim", "claim", rhe.score_claim)])
+    rhe.main([])
+    assert "verifier said: quote too short" in (tmp_path / "hard_report.md").read_text(encoding="utf-8")
+    assert "quote too short" in (tmp_path / "hard_results.jsonl").read_text(encoding="utf-8")
