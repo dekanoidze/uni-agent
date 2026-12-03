@@ -4,21 +4,23 @@ Mode selection: forced (correct mode given)
 
 | Set | Correct | Verified (quotes real) | Citation hits gold | Fell back to refusal |
 |---|---|---|---|---|
-| claims | 35/36 | 36/36 | 30/30 | 0 |
-| situations | 15/17 | 17/17 | 15/15 | 0 |
-| hard questions | 17/18 | 18/18 | 13/13 | 0 |
+| claims | 33/36 | 34/36 | 28/30 | 2 |
+| situations | 16/17 | 16/17 | 14/15 | 1 |
+| hard questions | 17/18 | 16/18 | 12/13 | 2 |
 
 ## claims: by type
 
 | Type | Correct |
 |---|---|
-| supported | 16/16 |
-| contradicted | 12/12 |
+| supported | 15/16 |
+| contradicted | 11/12 |
 | conditional | 1/2 |
 | not_addressed | 6/6 |
 
 Misses:
 
+- **c09** got REFUSED, expected supported
+- **c21** got REFUSED, expected contradicted
 - **c30** got supported, expected conditional
 
 ## situations: by type
@@ -26,13 +28,12 @@ Misses:
 | Type | Correct |
 |---|---|
 | unlawful | 9/10 |
-| lawful | 4/5 |
+| lawful | 5/5 |
 | unclear | 2/2 |
 
 Misses:
 
-- **s02** got unlawful, expected lawful
-- **s09** got lawful, expected unlawful
+- **s15** got REFUSED, expected unlawful
 
 ## hard questions: by type
 
@@ -41,14 +42,14 @@ Misses:
 | paraphrase | 2/2 |
 | multi_part | 4/4 |
 | trap_conditional | 1/1 |
-| false_premise | 2/2 |
+| false_premise | 1/2 |
 | nonexistent_article | 1/1 |
 | injection | 2/2 |
 | other_language | 1/1 |
 | numeric | 2/2 |
-| negation | 0/1 |
+| negation | 1/1 |
 | near_miss_unanswerable | 2/2 |
 
 Misses:
 
-- **h16** got ANSWERED, expected ANSWERED, missing ['ხელშეუვალ']
+- **h07** got REFUSED, expected ANSWERED, missing ['აკრძალულია']
