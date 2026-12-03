@@ -13,15 +13,16 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
   Failed checks are fed back for up to 2 retries, otherwise the agent refuses.
 - Three modes: `ask`, `claim` (supported / contradicted / conditional / not_addressed),
   `situation` (lawful / unlawful / unclear). The router picks the mode.
-- LangGraph state is checkpointed to SQLite.
+- LangGraph state is checkpointed to SQLite as an audit log (it is not used for resume or memory).
 
 ## Status (2026-12-03)
 - Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes, interactive console,
   cross-reference expansion and explicit article detection, evaluation sets (52 questions, 36 claims, 17 situations,
-  18 hard questions), 48 passing tests.
-- Hard-set score for `agent-v4` (no test-specific hints): **67/71**. Misses and reasons: `eval/hard_report.md`.
-- Known gaps, with evidence and cheap fixes: `eval/GAPS_AUDIT.md` (corpus currency, verifier limits, no temperature
-  setting, unused checkpoints, small self-labelled eval sets).
+  18 hard questions), 53 passing tests.
+- Hard-set score for `agent-v5` (temperature 0, no test-specific hints): **66/71** in run 1 and 64/71 in a second run
+  (70/71 same verdict). Misses: `eval/hard_report.md`, variance: `eval/variance_report.md`.
+- Known gaps, with evidence and cheap fixes: `eval/GAPS_AUDIT.md` (verifier limits, small self-labelled eval sets;
+  corpus confirmed latest edition).
 - Not done: 5-minute talk script, Q&A prep sheet, router accuracy run, held-out and cross-article test sets.
 - This is a study project and not legal advice.
 

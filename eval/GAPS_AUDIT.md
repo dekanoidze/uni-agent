@@ -3,17 +3,22 @@
 Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a number from this repo.
 
 ## Where we stand
-- Official hard-set score for `agent-v4` (no test-specific hints): **67/71**
-  (claims 35/36, situations 15/17, hard questions 17/18; every quote verified).
-- Misses: c30 (model skipped the Art. 37 condition), s02 (correct quote, wrong sum of hours),
-  s09 (label confirmed unlawful by the user: the Speaker's fallback in Art. 46(6) does not cancel the president's duty in Art. 46(2); the model confused a remedy with permission), h16 (answer is correct; the keyword check wanted the word "ხელშეუვალ").
+- Official hard-set score for `agent-v5` (temperature 0, stricter verifier, no test-specific hints): **66/71**
+  (claims 33/36, situations 16/17, hard questions 17/18). A second run with the cache bypassed gave **64/71**;
+  70 of 71 items had the same verdict, and 2 flipped (h03, h05: answered with verified quotes, but the keyword check
+  did not find its expected word). See `eval/variance_report.md`.
+- v4 scored 67/71 before the v5 changes. The v5 misses are 4 verifier-triggered refusals (c09, c21, s15, h07: the
+  answer failed verification twice, so the agent refused instead of showing it) plus c30 (model skipped the Art. 37
+  condition). The run log does not record which verifier rule fired; this is open.
+- v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
+  correct), h16 (keyword check).
 - Earlier history: v2 scored 66/71; v3 reached 5/5 on its misses only by naming those items in the prompt,
   which was test-tuning and has been removed.
 
 ## 1. Corpus
 | Gap | Evidence | Fix |
 |---|---|---|
-| The PDF may be older than the current text | Matsne lists a consolidated version of 29/06/2020 (law 6500-რს, "contains a transitional provision"); our PDF carries amendments of 2017-10-19 and 2018-04-02 only. | Compared 76 of 78 articles with the current Matsne page: the article text is identical apart from chapter headings and footnote lines. Articles 47 and 69 were not compared (my quick parser missed them). The 2020 transitional provision is not in our corpus. Download the latest PDF, re-run `ingest`, diff. |
+| ~~The PDF may be older than the current text~~ (resolved) | The user checked on Matsne on 2026-12-03 and confirmed the PDF is the latest edition. Our own comparison of 76 of 78 articles with the web page also found identical article text (Articles 47 and 69 were not compared by my parser). | None. Re-check when the Constitution is amended again. |
 | Only the Constitution | Organic laws and codes are absent. | Say so in answers (already done as "unclear"/refusal); optionally add a second law later. |
 | Ingest tuned to this PDF | Title-wrap rule uses line width >= 70. | Re-check titles if the PDF is replaced (long titles of Art. 18, 26, 51 are correct today). |
 
@@ -48,8 +53,8 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 ## 5. Agent and runtime
 | Gap | Evidence | Fix |
 |---|---|---|
-| Generation is not deterministic | No `temperature` is set. Between two runs, c19 changed from REFUSED to correct. The disk cache hides this during demos. | Set temperature to 0 and re-run twice to measure variance. |
-| Checkpoints are written but never read | `.cache/agent_checkpoints.sqlite` is about 25 MB (166 runs); every run uses a random thread id; no resume, no human approval step, no conversation memory. | Either use them (follow-up questions in one thread) or say honestly they are an audit log. |
+| Generation is not deterministic | No `temperature` is set. Between two runs, c19 changed from REFUSED to correct. The disk cache hides this during demos. | **Fixed in v5**: temperature 0. Two runs: 70/71 same verdict, 66/71 vs 64/71 correct. |
+| Checkpoints are written but never read | `.cache/agent_checkpoints.sqlite` is about 25 MB (166 runs); every run uses a random thread id; no resume, no human approval step, no conversation memory. | **Decision**: documented as an audit log only (no resume, no memory). Add memory only if follow-up questions are needed. |
 | Single-turn only | A follow-up like "and who appoints them?" has no context. | Add thread memory if wanted. |
 | Router accuracy not measured | `run_hard_eval --route` never run (about 70 calls). | Run once when quota allows. |
 | Free-tier limits | About 10 requests/minute, about 500/day. Auto mode can use 3 calls per query. | Pre-run demo questions so they are cached; keep forced modes for the demo. |
@@ -61,7 +66,7 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 | Gap | Evidence | Fix |
 |---|---|---|
 | Labels written by us from the same corpus | No outside annotator. | Ask the user (done for wording) or a second reader for a sample. |
-| Small sets, single run | 71 hard items; no confidence intervals; one run per item. | Report counts, not percentages; run twice after temperature 0. |
+| Small sets, single run | 71 hard items; no confidence intervals; one run per item. | Report counts, not percentages. Two runs done (see variance report). |
 | Hard sets are now a development set | v3 was tuned on them. | Build a held-out set (10-15 new claims/situations) and score only once. |
 | No real cross-article questions | h03, h04, h05, h13 are multi-part but single-article. | Parked task: write 8-10 questions needing 2-3 articles, score "all gold articles retrieved" and "cited". |
 | Keyword scoring is brittle | h16 correct but marked wrong (word "ხელშეუვალ"). | Keep the raw score official; review misses by hand. |
