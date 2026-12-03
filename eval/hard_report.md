@@ -4,35 +4,37 @@ Mode selection: forced (correct mode given)
 
 | Set | Correct | Verified (quotes real) | Citation hits gold | Fell back to refusal |
 |---|---|---|---|---|
-| claims | 34/36 | 34/36 | 28/30 | 2 |
+| claims | 34/36 | 36/36 | 30/30 | 0 |
 | situations | 16/17 | 17/17 | 15/15 | 0 |
 | hard questions | 17/18 | 18/18 | 13/13 | 0 |
+
+Overall: 67/71 (95% interval 0.86 to 0.98)
 
 ## claims: by type
 
 | Type | Correct |
 |---|---|
 | supported | 16/16 |
-| contradicted | 11/12 |
-| conditional | 1/2 |
+| contradicted | 12/12 |
+| conditional | 0/2 |
 | not_addressed | 6/6 |
 
 Misses:
 
-- **c28** got REFUSED, expected contradicted; verifier said: quote not found verbatim in article 33
-- **c30** got REFUSED, expected conditional; verifier said: quote not found verbatim in article 37
+- **c29** got contradicted, expected conditional
+- **c30** got contradicted, expected conditional
 
 ## situations: by type
 
 | Type | Correct |
 |---|---|
-| unlawful | 9/10 |
-| lawful | 5/5 |
+| unlawful | 10/10 |
+| lawful | 4/5 |
 | unclear | 2/2 |
 
 Misses:
 
-- **s09** got lawful, expected unlawful
+- **s08** got unclear, expected lawful
 
 ## hard questions: by type
 
