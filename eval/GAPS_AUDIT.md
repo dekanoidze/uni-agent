@@ -6,7 +6,7 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
 - Official hard-set score for `agent-v4` (no test-specific hints): **67/71**
   (claims 35/36, situations 15/17, hard questions 17/18; every quote verified).
 - Misses: c30 (model skipped the Art. 37 condition), s02 (correct quote, wrong sum of hours),
-  s09 (label arguable), h16 (answer is correct; the keyword check wanted the word "ხელშეუვალ").
+  s09 (label confirmed unlawful by the user: the Speaker's fallback in Art. 46(6) does not cancel the president's duty in Art. 46(2); the model confused a remedy with permission), h16 (answer is correct; the keyword check wanted the word "ხელშეუვალ").
 - Earlier history: v2 scored 66/71; v3 reached 5/5 on its misses only by naming those items in the prompt,
   which was test-tuning and has been removed.
 
@@ -66,7 +66,6 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 | No real cross-article questions | h03, h04, h05, h13 are multi-part but single-article. | Parked task: write 8-10 questions needing 2-3 articles, score "all gold articles retrieved" and "cited". |
 | Keyword scoring is brittle | h16 correct but marked wrong (word "ხელშეუვალ"). | Keep the raw score official; review misses by hand. |
 | Gold list for s12 omits Art. 26 | It needs 71 and 26; the label has only 71. | Fix at the next label review. |
-| s09 label is arguable | The president's 3-week inaction (Art. 46); the Speaker signs after 2 weeks + 5 days. | Decide: unlawful or unclear. |
 | Easy unanswerables | Many unanswerable questions are clearly off-topic. | Add more near-miss ones. |
 | Stale baseline rows | q20, q22, q23, q31, q32 in `eval/baseline_report.md` use old wording. | About 5 API calls to refresh. |
 
