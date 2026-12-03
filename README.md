@@ -15,13 +15,15 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
   `situation` (lawful / unlawful / unclear). The router picks the mode.
 - LangGraph state is checkpointed to SQLite.
 
-## Status (end of day 1, 2026-12-01)
-- Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes,
-  evaluation sets (52 questions, 36 claims, 17 situations, 18 hard questions), tests (36 passing).
-- Results: see `eval/*_report.md`. Hard sets: 66/71 (agent-v2).
-- Known caveat: the agent-v3 prompt contains hints written for specific hard-set items. Do not
-  report its 5/5 spot check as a general result.
-- Not done: demo UI, 5-minute talk script, Q&A prep sheet, router accuracy run, held-out test set.
+## Status (2026-12-03)
+- Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes, interactive console,
+  cross-reference expansion and explicit article detection, evaluation sets (52 questions, 36 claims, 17 situations,
+  18 hard questions), 48 passing tests.
+- Hard-set score for `agent-v4` (no test-specific hints): **67/71**. Misses and reasons: `eval/hard_report.md`.
+- Known gaps, with evidence and cheap fixes: `eval/GAPS_AUDIT.md` (corpus currency, verifier limits, no temperature
+  setting, unused checkpoints, small self-labelled eval sets).
+- Not done: 5-minute talk script, Q&A prep sheet, router accuracy run, held-out and cross-article test sets.
+- This is a study project and not legal advice.
 
 ## Run
 Interactive menu (pick a mode, then type your text): double-click `run.bat`, or in PowerShell:
@@ -36,4 +38,6 @@ Other commands:
 .\.venv\Scripts\python.exe -m uniagent.agent "საქართველოს პარლამენტი ორპალატიანია." --mode claim
 .\.venv\Scripts\python.exe -m uniagent.run_hard_eval
 ```
+Set `UNIAGENT_DEVICE=cpu` to run the embedding model on the CPU when the GPU is busy. Article vectors are cached in `.cache/embeddings/`.
+
 Put `GEMINI_API_KEY=...` in a local `.env` file (it is git-ignored and must never be committed).
