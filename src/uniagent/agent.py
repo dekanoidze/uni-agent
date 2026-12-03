@@ -273,9 +273,15 @@ PLAN_PROMPT = """შენ ეძებ საქართველოს კო
 """
 
 ROUTER_PROMPT = """დაადგინე მომხმარებლის ტექსტის ტიპი და დააბრუნე მხოლოდ JSON: {{"mode": "ask" | "claim" | "situation"}}.
-- ask: ზოგადი კითხვა კონსტიტუციის შესახებ (ვინ, რა, რამდენი, შეიძლება თუ არა, რას ამბობს).
-- claim: მომხმარებელი აცხადებს რაღაც ფაქტს ან მტკიცებას (ხშირად კითხვის ნიშნის გარეშე) და მისი სისწორე უნდა შემოწმდეს.
-- situation: აღწერილია კონკრეტული შემთხვევა (ვიღაცას რა დაემართა, რა გააკეთეს) და უნდა შეფასდეს, კანონიერია თუ არა.
+განსხვავება იმის მიხედვით, რა უნდა შეფასდეს:
+- ask: ზოგადი კითხვა კონსტიტუციის შესახებ (ვინ, რა, რამდენი, რა ვადით, რას ამბობს).
+- claim: მტკიცება იმის შესახებ, რას ადგენს ან რას არ ადგენს კონსტიტუცია (წესი, ვადა, უფლებამოსილება, ორგანო); უნდა შემოწმდეს, ემთხვევა თუ არა კონსტიტუციის ტექსტს.
+- situation: აღწერილია კონკრეტული შემთხვევა, სადაც კონკრეტული პირი, თანამდებობა ან ორგანო რაღაცას აკეთებს ან მას რაღაც ემართება (ჩემი ძმა, მინისტრი, პოლიცია, პარლამენტი...) და უნდა შეფასდეს, კანონიერია თუ არა. ასეთი ტექსტი ხშირად მოკლე თხრობითი წინადადებაა.
+მაგალითები:
+- „ვინ არის თავდაცვის ძალების უმაღლესი მთავარსარდალი?“ → ask
+- „საქართველოს მოქალაქეს შეუძლია თავისუფლად შემოვიდეს ქვეყანაში.“ → claim
+- „ბანკმა მოქალაქეს ანგარიშის გახსნაზე უარი უთხრა სქესის გამო.“ → situation
+- „დამსაქმებელმა თანამშრომელი გაათავისუფლა რელიგიური შეხედულებების გამო.“ → situation
 ტექსტი: {text}
 """
 
@@ -298,6 +304,17 @@ def _json_config():
     if THINKING_LEVEL != "DEFAULT":
         cfg["thinking_config"] = types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, THINKING_LEVEL))
     return types.GenerateContentConfig(**cfg)
+
+
+def _router_config():
+    """Router output is constrained to the three modes; no reasoning needed for a 3-way label."""
+    from google.genai import types
+
+    return types.GenerateContentConfig(
+        response_mime_type="application/json", temperature=0,
+        response_json_schema={"type": "object", "properties": {"mode": {"type": "string", "enum": list(MODES)}},
+                              "required": ["mode"]},
+        thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL))
 
 
 def _extract_json(text: str) -> str:
@@ -358,7 +375,7 @@ def route(state: State) -> State:
         mode = json.loads(path.read_text(encoding="utf-8"))["mode"]
         return {"mode": mode, "trace": _t("route", mode=mode, how="cache")}
     try:
-        resp = base._generate_with_limits(_client(), model, ROUTER_PROMPT.format(text=text), _json_config())
+        resp = base._generate_with_limits(_client(), model, ROUTER_PROMPT.format(text=text), _router_config())
         mode = json.loads(_extract_json(resp.text or ""))["mode"]
         how = "model"
     except Exception as e:  # noqa: BLE001 - routing must never crash the agent
