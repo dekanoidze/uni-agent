@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import pytest
 
 from uniagent import agent
-from uniagent.agent import Payload, verify
+from uniagent.agent import Payload, paragraph_of, unsupported_numbers, verify
 
 ARTICLES = {13: {"number": 13, "text": "დაკავებული პირი სასამართლოს წარედგინება არაუგვიანეს 48 საათისა."}}
 HITS = [{"article_number": 13, "title": "თავისუფლება", "text": ARTICLES[13]["text"], "score": 0.9}]
-GOOD_QUOTE = "არაუგვიანეს 48 საათისა"
+GOOD_QUOTE = "წარედგინება არაუგვიანეს 48 საათისა"
 
 
 def _p(**kw):
@@ -128,3 +128,44 @@ def test_plan_skipped_for_ask_and_used_for_claims(fake_env):
     fake_env([_reply(answer="x", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])])
     st = agent.build_graph().invoke({"text": "q", "forced_mode": "ask", "trace": []})
     assert next(s for s in st["trace"] if s["node"] == "plan")["queries"] == []
+
+
+# ----------------------------------------------------------------------------- new verifier rules
+def test_verify_rejects_too_short_quote():
+    short = _p(answer="x", citations=[{"article_number": 13, "quote": "48 საათისა"}])
+    ok, err = verify(short, "ask", ARTICLES)
+    assert not ok and "too short" in err
+
+
+def test_unsupported_numbers_allows_sources_question_and_references():
+    cited = [ARTICLES[13]["text"]]
+    # 48 is in the article, 30 in the question, 13 and 3 are article/paragraph references
+    ans = "13-ე მუხლის მე-3 პუნქტის მიხედვით 48 საათია; თქვენი 30 საათი ნაკლებია."
+    assert unsupported_numbers(ans, "30 საათი", cited, [13]) == []
+    # 40 is a sum the model made up
+    assert unsupported_numbers("ჯამში 40 საათია", "30 საათი", cited, [13]) == ["40"]
+
+
+def test_verify_flags_invented_number_only_when_question_is_given():
+    p = _p(answer="ჯამში 40 საათია", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])
+    assert verify(p, "ask", ARTICLES)[0]  # no question: numeric check skipped (old behaviour)
+    ok, err = verify(p, "ask", ARTICLES, "30 საათი")
+    assert not ok and "40" in err
+
+
+def test_paragraph_of_finds_the_paragraph_containing_the_quote():
+    art = {"paragraphs": [{"n": 1, "text": "პირველი პუნქტი აქ არის"}, {"n": 2, "text": "მეორე პუნქტი სხვა ტექსტი"}]}
+    assert paragraph_of("მეორე პუნქტი", art) == 2
+    assert paragraph_of("პირველი პუნქტი აქ არის მეორე პუნქტი", art) is None  # spans paragraphs
+    assert paragraph_of("x", {"text": "x"}) is None
+
+
+def test_graph_sets_computed_paragraph_on_verified_citations(fake_env):
+    fake_env([PLAN, _reply(verdict="supported", answer="ზუსტია",
+                           citations=[{"article_number": 13, "quote": GOOD_QUOTE, "paragraph": 99}])])
+    ARTICLES[13]["paragraphs"] = [{"n": 3, "text": ARTICLES[13]["text"]}]
+    try:
+        st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "claim", "trace": []})
+    finally:
+        del ARTICLES[13]["paragraphs"]
+    assert st["payload"]["citations"][0]["paragraph"] == 3  # the model's claimed 99 is overwritten
