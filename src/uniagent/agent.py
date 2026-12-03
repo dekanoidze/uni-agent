@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from uniagent import answer as base
-from uniagent.retrieve import load_articles, retrieve
+from uniagent.retrieve import load_articles, retrieve_with_context
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / ".cache" / "agent"
@@ -36,7 +36,7 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v3"
+PROMPT_VERSION = "agent-v4"
 
 Mode = Literal["ask", "claim", "situation"]
 MODES: tuple[str, ...] = ("ask", "claim", "situation")
@@ -137,8 +137,7 @@ verdict:
 
 წესები:
 - მტკიცების ყველა დეტალი (რიცხვი, ვადა, ორგანო, პირი) ცალ-ცალკე შეამოწმე; თუ ერთი დეტალიც არასწორია, verdict=contradicted.
-- სენატი, ორპალატიანი პარლამენტი ან „დანიშნული 5 წევრი“ — ჯერ შეამოწმე 37-ე მუხლის პირობა (იურისდიქციის აღდგენა); ამჟამად არ მოქმედებს მოქმედ რეჟიმში → conditional, არა supported.
-- პრემიერ-მინისტრის „გადაყენება“ პრეზიდენტზე → იმპიჩმენტი/გადაყენების წესი (48-ე მუხლი): თვითნებური გადაწყვეტილებით კი არა.
+- თუ მუხლი დებულებას აკავშირებს პირობასთან ან მომავალ მომენტთან (მაგ. „იურისდიქციის აღდგენის შემდეგ“), შეამოწმე ახლა სრულდება თუ არა ეს პირობა; თუ არა, verdict=conditional.
 - contradicted მხოლოდ მაშინ, როცა მუხლი ამტკიცებს საპირისპიროს. თუ მუხლებში ეს ინფორმაცია (მაგ. კონკრეტული თანხა) საერთოდ არ არის, verdict=not_addressed.
 - answer: 1-3 წინადადება, რატომ მიიღე ეს verdict; verdict და answer ერთმანეთს არ უნდა ეწინააღმდეგებოდეს.
 {safety}
@@ -161,10 +160,8 @@ verdict:
 - ჯერ ამოიცანი შესაბამისი მუხლი და მისი პირობები, შემდეგ ყოველი პირობა შეადარე სიტუაციის ფაქტებს.
 - answer-ში ჩამოთვალე პირობები და დაწერე თითოეული შესრულებულია თუ არა.
 - თუ მომხმარებელი ამბობს, რომ კანონი ამას პირდაპირ ითვალისწინებს, ეს მიიღე როგორც მოცემული ფაქტი.
-- თუ სიტუაციაში პირდაპირ წერია, რომ არ იცის, ითვალისწინებს თუ არა კანონი ამ შემთხვევას („არ ვიცი“), verdict=unclear — კონსტიტუცია მხოლოდ „კანონით გათვალისწინებულ“ შემთხვევას ახსენებს, კონკრეტული შემთხვევა კი უცნობია.
-- ვადების შედარება: თუ სიტუაციაში მითითებული პერიოდი აღემატება კონსტიტუციულ ვადას (მაგ. 2 კვირაზე მეტი), ეს წარმოადგენს დარღვევას → unlawful, მაშინ კიდეც, როცა მუხლი შემდგომ ნაბიჯს (მაგ. თავმჯდომარის ხელმოწერას) ითვალისწინებს.
-- საომარი/საგანგებო მდგომარეობა: 71-ე მუხლის მე-4 პუნქტი ჩამოთვლის მუხლებს, რომელთა შეზღუდვაც დეკრეტით დასაშვებია; გაფიცვის უფლება 26-ე მუხლშია — თუ 26 ჩამოთვლილია, შეზღუდვა შეიძლება იყოს lawful.
 - ფაქტებს ნუ დაამატებ: რაც სიტუაციაში არ წერია, ის უცნობია.
+- თუ მუხლი აკავშირებს ქმედებას პირობასთან, ვადასთან ან სხვა ორგანოს გადაწყვეტილებასთან, შეამოწმე თითოეული ცალ-ცალკე; ერთი დარღვეული პირობაც საკმარისია unlawful-ისთვის.
 {safety}
 {schema}
 
@@ -293,20 +290,11 @@ def plan(state: State) -> State:
 
 
 def retrieve_node(state: State) -> State:
-    queries = list(state.get("queries") or [])
-    text = state["text"]
-    if state["mode"] == "claim" and "გადაყენ" in text and "პრეზიდენტ" in text:
-        queries.append("პრეზიდენტის იმპიჩმენტი 48 მუხლი")
-    if not queries:
-        hits = retrieve(text, top_k=TOP_K)
-    else:
-        merged: dict[int, dict] = {}
-        for q, k in [(text, 4)] + [(q, 3) for q in queries]:
-            for h in retrieve(q, top_k=k):
-                merged.setdefault(h["article_number"], h)
-        hits = list(merged.values())[:MAX_CONTEXT_ARTICLES]
-    ids = [h["article_number"] for h in hits]
-    return {"hits": hits, "trace": _t("retrieve", articles=ids, top_score=round(hits[0]["score"], 3))}
+    hits = retrieve_with_context(state["text"], top_k=TOP_K, extra_queries=state.get("queries") or [],
+                                 max_total=MAX_CONTEXT_ARTICLES)
+    extras = {h["article_number"]: h["via"] for h in hits if not h["via"].startswith("search")}
+    return {"hits": hits, "trace": _t("retrieve", articles=[h["article_number"] for h in hits],
+                                      top_score=round(hits[0]["score"], 3), **({"added": extras} if extras else {}))}
 
 
 def generate(state: State) -> State:

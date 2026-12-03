@@ -50,7 +50,7 @@ def test_verify_ask_rejects_verdict_and_accepts_good_quote():
 @pytest.fixture
 def fake_env(monkeypatch, tmp_path):
     monkeypatch.setattr(agent, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(agent, "retrieve", lambda text, top_k=5: HITS)
+    monkeypatch.setattr(agent, "retrieve_with_context", lambda text, **kw: [{**h, "via": "search"} for h in HITS])
     monkeypatch.setattr(agent, "load_articles", lambda: list(ARTICLES.values()))
     monkeypatch.setattr(agent, "_client", lambda: None)
     calls = []
