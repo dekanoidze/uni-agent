@@ -19,8 +19,8 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
 - Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes, interactive console,
   cross-reference expansion and explicit article detection, evaluation sets (52 questions, 36 claims, 17 situations,
   18 hard questions), 55 passing tests.
-- Hard-set score for `agent-v6` (temperature 0, no test-specific hints): **67/71**, one run. The earlier v5 pair of runs
-  (66/71 and 64/71) shows a spread of a few points. Misses: `eval/hard_report.md`, variance: `eval/variance_report.md`.
+- Hard-set score for `agent-v7` (temperature 0, no test-specific hints): **67/71**, one run. Scores across versions
+  differ by a few items (v5: 66/71 and 64/71), so treat 66 to 67 as the same level. Misses: `eval/hard_report.md`.
 - Known gaps, with evidence and cheap fixes: `eval/GAPS_AUDIT.md` (verifier limits, small self-labelled eval sets;
   corpus confirmed latest edition).
 - Not done: 5-minute talk script, Q&A prep sheet, router accuracy run, held-out and cross-article test sets.

@@ -3,15 +3,19 @@
 Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a number from this repo.
 
 ## Where we stand
-- Official hard-set score for `agent-v6` (temperature 0, short whole-sentence quotes allowed, no test-specific hints):
-  **67/71** (claims 35/36, situations 16/17, hard questions 16/18). No refusals on claims or situations; 1 fallback
-  among the hard questions. Every quote verified except that one fallback.
-- Misses: c30 (model skips the Art. 37 condition; same since v4), s09 (labelled unlawful; this run answered lawful,
-  while v5 got it right, so it is unstable), h03 and h05 (answered with verified quotes; the keyword check did not find
-  its expected word, so these are scorer misses, not wrong answers).
-- History: v4 67/71; v5 66/71 and 64/71 on a second run (`eval/hard_results_run1.jsonl`, `run2`, `variance_report.md`).
-  v5 lost points because the new 4-word minimum quote rejected correct short quotes (Art. 32(3), Art. 10); v6 fixed that.
-  The v6 score was measured in one run only, so the same 1 to 3 point run-to-run spread applies.
+- Official hard-set score for `agent-v7` (v6 plus a general completeness rule for `ask`: answer every part of a
+  multi-part question and list every step the article names; no test-specific hints): **67/71**
+  (claims 34/36, situations 16/17, hard questions 17/18). One run.
+- Misses: c28 (refused: the quote was not verbatim in Art. 33 after 3 attempts; it was correct in v6), c30 (refused:
+  quote not verbatim in Art. 37; v4 to v6 answered "supported", wrong, so it is still a miss and now a safe one),
+  s09 (answered lawful, expected unlawful; unstable across versions), h05 (answer omits the 1/3 initiation step in
+  Art. 57(2); the label is fair, so it stays a miss).
+- Correction: earlier I called h03 and h05 keyword-scorer misses. After reading the answers that was wrong: both were
+  incomplete (h03 left out the Constitutional Court step of Art. 48; h05 left out the initiation step). The v7
+  completeness rule fixed h03.
+- History: v4 67/71; v5 66/71 and 64/71 on a second run (`variance_report.md`; v5's minimum quote length rejected correct
+  short quotes); v6 67/71; v7 67/71. The claims and situations prompts did not change between v6 and v7, yet c28 flipped
+  (and c09, c21, c30 behaved differently): the spread between runs is a few items, so 66 to 67 means the same level.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
   correct), h16 (keyword check).
 - Earlier history: v2 scored 66/71; v3 reached 5/5 on its misses only by naming those items in the prompt,
