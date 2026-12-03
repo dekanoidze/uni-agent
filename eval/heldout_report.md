@@ -21,7 +21,7 @@ Overall: 43/45 (95% interval 0.85 to 0.99)
 
 Misses:
 
-- **hc01** got not_addressed, expected conditional
+- **hc01** got contradicted, expected conditional
 - **hc16** got not_addressed, expected conditional
 
 ## situations: by type

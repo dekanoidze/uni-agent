@@ -33,6 +33,14 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
   unclear, expected lawful), h05. Remaining held-out misses: hc01, hc16 (conditional claims answered "not_addressed").
   Caveat: the held-out item ids were read after the v9 run, so that set is partly used up; a second frozen set is
   needed before any final claim.
+- **agent-v10** (v9 plus a fourth condition status, `pending`: the article makes a provision effective only after a
+  future or transitional event that has not happened; a claim with a pending condition and no wrong detail becomes
+  "conditional", wrong details still give "contradicted"). Cause found by reading c29: the model's answer was
+  conditional, but the checklist marked "bicameral now" as not_met and the code computed "contradicted". Dev **70/71**:
+  fixed c29, c30, s08, broke none (only h05 remains). Caveat: c29 and c30 were used to design the rule, so dev is
+  contaminated. Held-out **43/45**, identical to v9 (fixed none, broke none); hc01 now "contradicted" (was
+  "not_addressed"), hc16 still "not_addressed", both expected "conditional". The rule helps the transitional type only;
+  hc16 is a skipped condition, a different failure.
 - Pattern across both sets: the agent is strong on direct facts, numbers and refusals, and weak at (a) conditions or
   exceptions inside an article and (b) saying "unclear" instead of assuming a missing fact.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
