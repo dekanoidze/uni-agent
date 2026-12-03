@@ -11,6 +11,7 @@ Run: python -m uniagent.agent "question" [--mode ask|claim|situation]
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import operator
@@ -36,7 +37,9 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v7"
+PROMPT_VERSION = "agent-v8"
+# Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
+THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
 USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"  # UNIAGENT_NO_CACHE=1 forces fresh model calls (variance runs)
 
@@ -58,6 +61,7 @@ class Citation(BaseModel):
 
 
 class Payload(BaseModel):
+    reasoning: str = ""  # written before the verdict: premature commitment lowers accuracy
     refused: bool = False
     verdict: str | None = None
     answer: str = ""
@@ -111,10 +115,50 @@ def is_complete_sentence(quote: str, article_text: str) -> bool:
     return bool(target) and any(clean(piece) == target for piece in _SENTENCE_SPLIT.split(article_text))
 
 
+def _norm(text: str) -> str:
+    """Collapse all whitespace (the article text has line breaks in the middle of sentences)."""
+    return " ".join(text.split())
+
+
+_NEGATIONS = {"არ", "ვერ", "არა", "არც", "ნუ", "არავინ", "არავის", "არაფერი", "არასოდეს", "დაუშვებელია", "აკრძალულია"}
+_SNAP_MIN_RATIO = 0.9
+_SNAP_MIN_WORDS = 4
+
+
+def snap_quote(quote: str, article_text: str, min_ratio: float = _SNAP_MIN_RATIO) -> str | None:
+    """Return the real passage of the article that the quote almost reproduces, or None.
+
+    Only tiny copy errors are repaired (a dropped comma, a changed ending). A candidate is rejected unless it has the
+    same digits and the same negation words as the quote, so a snap can never flip the meaning of a rule.
+    The returned text always comes from the article itself.
+    """
+    q = _norm(quote)
+    k = len(q.split())
+    if k < _SNAP_MIN_WORDS:
+        return None
+    words = _norm(article_text).split()
+    q_digits = sorted(re.findall(r"\d+", q))
+    q_neg = sorted(w for w in q.split() if w.strip(".,;:") in _NEGATIONS)
+    best, best_ratio = None, 0.0
+    for length in range(max(_SNAP_MIN_WORDS, k - 2), k + 3):
+        for i in range(0, len(words) - length + 1):
+            cand = " ".join(words[i : i + length])
+            ratio = difflib.SequenceMatcher(None, q, cand).ratio()
+            if ratio > best_ratio:
+                best, best_ratio = cand, ratio
+    if best is None or best_ratio < min_ratio:
+        return None
+    if sorted(re.findall(r"\d+", best)) != q_digits:
+        return None
+    if sorted(w for w in best.split() if w.strip(".,;:") in _NEGATIONS) != q_neg:
+        return None
+    return best
+
+
 def paragraph_of(quote: str, article: dict) -> int | None:
     """Number of the paragraph that contains the whole quote (None if it spans paragraphs or the article has none)."""
     for para in article.get("paragraphs", []):
-        if para.get("n") is not None and quote in para["text"]:
+        if para.get("n") is not None and _norm(quote) in _norm(para["text"]):
             return para["n"]
     return None
 
@@ -144,8 +188,8 @@ def verify(payload: Payload, mode: str, articles: dict[int, dict], question: str
         art = articles.get(c.article_number)
         if art is None:
             return False, f"article {c.article_number} does not exist"
-        if c.quote not in art["text"]:
-            return False, f"quote not found verbatim in article {c.article_number}"
+        if _norm(c.quote) not in _norm(art["text"]):
+            return False, f"quote not found verbatim in article {c.article_number}: \u00ab{_norm(c.quote)[:80]}\u00bb"
         if (len(c.quote.split()) < MIN_QUOTE_WORDS and len(art["text"].split()) > MIN_QUOTE_WORDS
                 and not is_complete_sentence(c.quote, art["text"])):
             return False, f"quote from article {c.article_number} is too short; quote the full supporting sentence or clause"
@@ -159,8 +203,8 @@ def verify(payload: Payload, mode: str, articles: dict[int, dict], question: str
 
 # --------------------------------------------------------------------------- prompts
 _SCHEMA_NOTE = (
-    "დააბრუნე მხოლოდ ვალიდური JSON (არანაირი მარკდაუნი):\n"
-    '{{"refused": false, "verdict": "{verdicts}", "answer": "...", '
+    "დააბრუნე მხოლოდ ვალიდური JSON (არანაირი მარკდაუნი). ველების თანმიმდევრობა დაიცავი: reasoning (2-5 წინადადება: ჯერ ჩამოთვალე შესაბამისი პირობები და თითოეული შეადარე მოცემულ ტექსტს) უნდა წინ უსწრებდეს verdict-ს:\n"
+    '{{"reasoning": "...", "refused": false, "verdict": "{verdicts}", "answer": "...", '
     '"citations": [{{"article_number": 10, "quote": "..."}}], "refusal_reason": null}}'
 )
 _QUOTE_RULES = (
@@ -250,7 +294,10 @@ def _client():
 def _json_config():
     from google.genai import types
 
-    return types.GenerateContentConfig(response_mime_type="application/json", temperature=0)
+    cfg = dict(response_mime_type="application/json", temperature=0)
+    if THINKING_LEVEL != "DEFAULT":
+        cfg["thinking_config"] = types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, THINKING_LEVEL))
+    return types.GenerateContentConfig(**cfg)
 
 
 def _extract_json(text: str) -> str:
@@ -261,7 +308,7 @@ def _extract_json(text: str) -> str:
 
 def _cache_path(*parts: object) -> Path:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256("\0".join([PROMPT_VERSION, *map(str, parts)]).encode("utf-8")).hexdigest()[:24]
+    key = hashlib.sha256("\0".join([PROMPT_VERSION, THINKING_LEVEL, *map(str, parts)]).encode("utf-8")).hexdigest()[:24]
     return CACHE_DIR / f"{key}.json"
 
 
@@ -382,16 +429,26 @@ def verify_node(state: State) -> State:
     payload = Payload.model_validate(state["payload"])
     if state.get("gen_error"):  # a refusal produced by a crash is not a real refusal
         return {"verified": False, "error": state["gen_error"], "trace": _t("verify", ok=False, error=state["gen_error"])}
+    snapped = []
+    for c in payload.citations:
+        art = articles.get(c.article_number)
+        if art is not None and _norm(c.quote) not in _norm(art["text"]):
+            fixed = snap_quote(c.quote, art["text"])
+            if fixed:
+                snapped.append({"article": c.article_number, "before": _norm(c.quote)[:80], "after": fixed[:80]})
+                c.quote = fixed
     ok, err = verify(payload, state["mode"], articles, state["text"])
     if ok:
         for c in payload.citations:
+            c.quote = _norm(c.quote)
             c.paragraph = paragraph_of(c.quote, articles[c.article_number])
     if ok and not state.get("from_cache"):
         model = state.get("model") or DEFAULT_MODEL
         ids = [h["article_number"] for h in state["hits"]]
         _cache_path("gen", state["mode"], model, state["text"], ids).write_text(
             payload.model_dump_json(indent=2), encoding="utf-8")
-    return {"payload": payload.model_dump(), "verified": ok, "error": err, "trace": _t("verify", ok=ok, error=err)}
+    return {"payload": payload.model_dump(), "verified": ok, "error": err,
+            "trace": _t("verify", ok=ok, error=err, **({"snapped": snapped} if snapped else {}))}
 
 
 def after_verify(state: State) -> str:

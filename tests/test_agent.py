@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from uniagent import agent
-from uniagent.agent import Payload, paragraph_of, unsupported_numbers, verify
+from uniagent.agent import snap_quote, Payload, paragraph_of, unsupported_numbers, verify
 
 ARTICLES = {13: {"number": 13, "text": "დაკავებული პირი სასამართლოს წარედგინება არაუგვიანეს 48 საათისა."}}
 HITS = [{"article_number": 13, "title": "თავისუფლება", "text": ARTICLES[13]["text"], "score": 0.9}]
@@ -178,3 +178,29 @@ def test_graph_sets_computed_paragraph_on_verified_citations(fake_env):
     finally:
         del ARTICLES[13]["paragraphs"]
     assert st["payload"]["citations"][0]["paragraph"] == 3  # the model's claimed 99 is overwritten
+
+
+# ----------------------------------------------------------------------------- quote repair
+ART = ("1. საქართველოს პრეზიდენტი არის სახელმწიფოს მეთაური, ქვეყნის ერთიანობისა და \nეროვნული დამოუკიდებლობის გარანტი.\n"
+       "2. დაკავებული პირი სასამართლოში უნდა წარედგინოს არაუგვიანეს 48 საათისა.\n"
+       "3. საქართველოდან მოქალაქის გაძევება დაუშვებელია.")
+
+
+def test_quote_with_line_break_in_article_is_accepted():
+    arts = {1: {"text": ART, "paragraphs": []}}
+    pl = _p(answer="x", citations=[{"article_number": 1, "quote": "ქვეყნის ერთიანობისა და ეროვნული დამოუკიდებლობის გარანტი"}])
+    assert verify(pl, "ask", arts) == (True, None)
+
+
+def test_snap_fixes_small_copy_error_and_returns_article_text():
+    fixed = snap_quote("დაკავებული პირი სასამართლოში უნდა წარედგინოს არაუგვიანეს 48 საათისა", ART)
+    assert fixed is not None and fixed in " ".join(ART.split())
+    near = snap_quote("დაკავებული პირი სასამართლოში უნდა წარედგინოს არაუგვიანეს 48 საათის", ART)
+    assert near is not None and near.endswith("48 საათისა.")
+
+
+def test_snap_refuses_changed_number_or_dropped_negation_or_short_quote():
+    assert snap_quote("დაკავებული პირი სასამართლოში უნდა წარედგინოს არაუგვიანეს 72 საათისა", ART) is None
+    assert snap_quote("საქართველოდან მოქალაქის გაძევება შესაძლებელია", ART) is None
+    assert snap_quote("მოქალაქის გაძევება დაუშვებელია", ART) is None  # fewer than 4 words
+    assert snap_quote("მთლიანად სხვა ტექსტი რომელიც მუხლში არ წერია საერთოდ", ART) is None
