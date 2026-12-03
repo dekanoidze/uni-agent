@@ -3,13 +3,15 @@
 Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a number from this repo.
 
 ## Where we stand
-- Official hard-set score for `agent-v5` (temperature 0, stricter verifier, no test-specific hints): **66/71**
-  (claims 33/36, situations 16/17, hard questions 17/18). A second run with the cache bypassed gave **64/71**;
-  70 of 71 items had the same verdict, and 2 flipped (h03, h05: answered with verified quotes, but the keyword check
-  did not find its expected word). See `eval/variance_report.md`.
-- v4 scored 67/71 before the v5 changes. The v5 misses are 4 verifier-triggered refusals (c09, c21, s15, h07: the
-  answer failed verification twice, so the agent refused instead of showing it) plus c30 (model skipped the Art. 37
-  condition). The run log does not record which verifier rule fired; this is open.
+- Official hard-set score for `agent-v6` (temperature 0, short whole-sentence quotes allowed, no test-specific hints):
+  **67/71** (claims 35/36, situations 16/17, hard questions 16/18). No refusals on claims or situations; 1 fallback
+  among the hard questions. Every quote verified except that one fallback.
+- Misses: c30 (model skips the Art. 37 condition; same since v4), s09 (labelled unlawful; this run answered lawful,
+  while v5 got it right, so it is unstable), h03 and h05 (answered with verified quotes; the keyword check did not find
+  its expected word, so these are scorer misses, not wrong answers).
+- History: v4 67/71; v5 66/71 and 64/71 on a second run (`eval/hard_results_run1.jsonl`, `run2`, `variance_report.md`).
+  v5 lost points because the new 4-word minimum quote rejected correct short quotes (Art. 32(3), Art. 10); v6 fixed that.
+  The v6 score was measured in one run only, so the same 1 to 3 point run-to-run spread applies.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
   correct), h16 (keyword check).
 - Earlier history: v2 scored 66/71; v3 reached 5/5 on its misses only by naming those items in the prompt,
