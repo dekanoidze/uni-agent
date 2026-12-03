@@ -36,7 +36,7 @@ def _wrap(text: str, indent: str = "  ") -> str:
 
 
 def _print_menu(show_trace: bool) -> None:
-    print(f"\n{LINE}\n  GEORGIAN CONSTITUTION ASSISTANT\n{LINE}")
+    print(f"\n{LINE}\n  GEORGIAN CONSTITUTION ASSISTANT\n  Study project, not legal advice. Text is sent to Google's Gemini API.\n{LINE}")
     for key, (_, title, _) in MENU.items():
         print(f"  [{key}] {title}")
     print(f"  [t] Show step trace: {'ON' if show_trace else 'OFF'}")
@@ -64,7 +64,8 @@ def _print_result(state: dict, show_trace: bool) -> None:
         if p["citations"]:
             print("\nQUOTES FROM THE CONSTITUTION (each verified word-for-word):")
             for c in p["citations"]:
-                print(f"  Article {c['article_number']}:")
+                para = f", paragraph {c['paragraph']}" if c.get("paragraph") else ""
+                print(f"  Article {c['article_number']}{para}:")
                 print(_wrap(f"«{c['quote']}»", indent="    "))
     print(LINE)
 
