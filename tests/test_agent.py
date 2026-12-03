@@ -137,6 +137,15 @@ def test_verify_rejects_too_short_quote():
     assert not ok and "too short" in err
 
 
+def test_verify_allows_short_quote_that_is_a_whole_sentence():
+    arts = {32: {"text": "1. საქართველო მფარველობს თავის მოქალაქეს განურჩევლად მისი ადგილსამყოფლისა.\n3. მოქალაქეობის ჩამორთმევა დაუშვებელია.\n4. გაძევება დაუშვებელია.", "paragraphs": []}}
+    whole = _p(answer="x", citations=[{"article_number": 32, "quote": "მოქალაქეობის ჩამორთმევა დაუშვებელია."}])
+    assert verify(whole, "ask", arts) == (True, None)
+    fragment = _p(answer="x", citations=[{"article_number": 32, "quote": "დაუშვებელია"}])
+    ok, err = verify(fragment, "ask", arts)
+    assert not ok and "too short" in err
+
+
 def test_unsupported_numbers_allows_sources_question_and_references():
     cited = [ARTICLES[13]["text"]]
     # 48 is in the article, 30 in the question, 13 and 3 are article/paragraph references

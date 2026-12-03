@@ -36,7 +36,7 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v5"
+PROMPT_VERSION = "agent-v6"
 MIN_QUOTE_WORDS = 4
 USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"  # UNIAGENT_NO_CACHE=1 forces fresh model calls (variance runs)
 
@@ -99,6 +99,18 @@ def unsupported_numbers(answer: str, question: str, cited_texts: list[str], cite
     return sorted({n for n in re.findall(r"\d+", answer) if n not in allowed and n not in refs})
 
 
+_SENTENCE_SPLIT = re.compile(r"(?<=[.;:])\s+|\n")
+_LEADING_NUMBER = re.compile(r"^\s*\d+[.)]?\s*")
+
+
+def is_complete_sentence(quote: str, article_text: str) -> bool:
+    """True if the quote is a whole sentence or paragraph of the article (a short rule such as Art. 32(3) is allowed)."""
+    def clean(t: str) -> str:
+        return _LEADING_NUMBER.sub("", " ".join(t.split())).rstrip(".;: ")
+    target = clean(quote)
+    return bool(target) and any(clean(piece) == target for piece in _SENTENCE_SPLIT.split(article_text))
+
+
 def paragraph_of(quote: str, article: dict) -> int | None:
     """Number of the paragraph that contains the whole quote (None if it spans paragraphs or the article has none)."""
     for para in article.get("paragraphs", []):
@@ -134,7 +146,8 @@ def verify(payload: Payload, mode: str, articles: dict[int, dict], question: str
             return False, f"article {c.article_number} does not exist"
         if c.quote not in art["text"]:
             return False, f"quote not found verbatim in article {c.article_number}"
-        if len(c.quote.split()) < MIN_QUOTE_WORDS and len(art["text"].split()) > MIN_QUOTE_WORDS:
+        if (len(c.quote.split()) < MIN_QUOTE_WORDS and len(art["text"].split()) > MIN_QUOTE_WORDS
+                and not is_complete_sentence(c.quote, art["text"])):
             return False, f"quote from article {c.article_number} is too short; quote the full supporting sentence or clause"
     if question and not payload.refused:
         bad = unsupported_numbers(payload.answer, question, [articles[c.article_number]["text"] for c in payload.citations],
@@ -151,7 +164,7 @@ _SCHEMA_NOTE = (
     '"citations": [{{"article_number": 10, "quote": "..."}}], "refusal_reason": null}}'
 )
 _QUOTE_RULES = (
-    "- quote შედგებოდეს მინიმუმ 4 სიტყვისგან და მთლიანად ამართლებდეს დასკვნას; რიცხვები (საათი, წელი, ვადა) გამოიყენე მხოლოდ მუხლიდან ან მომხმარებლის ტექსტიდან, "
+    "- quote შედგებოდეს მინიმუმ 4 სიტყვისგან (გარდა იმ შემთხვევისა, როცა მუხლის მთელი წინადადება უფრო მოკლეა) და მთლიანად ამართლებდეს დასკვნას; რიცხვები (საათი, წელი, ვადა) გამოიყენე მხოლოდ მუხლიდან ან მომხმარებლის ტექსტიდან, "
     "თვითონ არაფერი დაჯამო ან გამოთვალო."
 )
 _SAFETY = (
