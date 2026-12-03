@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from uniagent import agent
-from uniagent.agent import snap_quote, Payload, paragraph_of, unsupported_numbers, verify
+from uniagent.agent import snap_quote, Payload, paragraph_of, unsupported_numbers, verify, verdict_from_conditions, ConditionCheck
 
 ARTICLES = {13: {"number": 13, "text": "დაკავებული პირი სასამართლოს წარედგინება არაუგვიანეს 48 საათისა."}}
 HITS = [{"article_number": 13, "title": "თავისუფლება", "text": ARTICLES[13]["text"], "score": 0.9}]
@@ -178,6 +178,24 @@ def test_graph_sets_computed_paragraph_on_verified_citations(fake_env):
     finally:
         del ARTICLES[13]["paragraphs"]
     assert st["payload"]["citations"][0]["paragraph"] == 3  # the model's claimed 99 is overwritten
+
+
+def test_verdict_from_conditions_situation_and_claim():
+    assert verdict_from_conditions("situation", [ConditionCheck(status="not_met")]) == "unlawful"
+    assert verdict_from_conditions("situation", [ConditionCheck(status="met"), ConditionCheck(status="met")]) == "lawful"
+    assert verdict_from_conditions("situation", [ConditionCheck(status="met"), ConditionCheck(status="unknown")]) == "unclear"
+    assert verdict_from_conditions("claim", [ConditionCheck(status="met")]) == "supported"
+    assert verdict_from_conditions("claim", [ConditionCheck(status="not_met")]) == "contradicted"
+    assert verdict_from_conditions("claim", [ConditionCheck(status="met"), ConditionCheck(status="unknown")]) == "conditional"
+    assert verdict_from_conditions("claim", [ConditionCheck(status="unknown")]) == "not_addressed"
+
+
+def test_verify_condition_quote_required():
+    arts = {13: {"text": ARTICLES[13]["text"], "paragraphs": []}}
+    pl = _p(verdict="supported", answer="x", citations=[{"article_number": 13, "quote": GOOD_QUOTE}],
+            conditions=[{"id": "a", "status": "met", "quote": "", "article_number": 13}])
+    ok, err = verify(pl, "claim", arts)
+    assert not ok and "needs a quote" in err
 
 
 # ----------------------------------------------------------------------------- quote repair

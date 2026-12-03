@@ -37,7 +37,7 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v8"
+PROMPT_VERSION = "agent-v9"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
@@ -60,11 +60,20 @@ class Citation(BaseModel):
     paragraph: int | None = None  # computed by code from the verified quote, never trusted from the model
 
 
+class ConditionCheck(BaseModel):
+    id: str = ""
+    text: str = ""
+    status: Literal["met", "not_met", "unknown"] = "unknown"
+    article_number: int | None = None
+    quote: str = ""
+
+
 class Payload(BaseModel):
     reasoning: str = ""  # written before the verdict: premature commitment lowers accuracy
     refused: bool = False
     verdict: str | None = None
     answer: str = ""
+    conditions: list[ConditionCheck] = Field(default_factory=list)
     citations: list[Citation] = Field(default_factory=list)
     refusal_reason: str | None = None
 
@@ -163,6 +172,47 @@ def paragraph_of(quote: str, article: dict) -> int | None:
     return None
 
 
+def verdict_from_conditions(mode: str, conditions: list[ConditionCheck]) -> str | None:
+    """Map a checklist to a verdict; the model fills conditions, code picks the label."""
+    if not conditions:
+        return None
+    statuses = [c.status for c in conditions]
+    if mode == "situation":
+        if any(s == "not_met" for s in statuses):
+            return "unlawful"
+        if statuses and all(s == "met" for s in statuses):
+            return "lawful"
+        return "unclear"
+    if mode == "claim":
+        if any(s == "not_met" for s in statuses):
+            return "contradicted"
+        if statuses and all(s == "met" for s in statuses):
+            return "supported"
+        if any(s == "unknown" for s in statuses):
+            return "conditional" if any(s == "met" for s in statuses) else "not_addressed"
+    return None
+
+
+def _verify_conditions(payload: Payload, articles: dict[int, dict]) -> tuple[bool, str | None]:
+    cited = {c.article_number for c in payload.citations}
+    for item in payload.conditions:
+        if item.status not in ("met", "not_met"):
+            continue
+        if not item.quote.strip():
+            return False, f"condition {item.id or item.text[:40]} with status {item.status} needs a quote"
+        if item.article_number is not None:
+            art = articles.get(item.article_number)
+            if art is None:
+                return False, f"condition cites missing article {item.article_number}"
+            if _norm(item.quote) not in _norm(art["text"]):
+                return False, f"condition quote not verbatim in article {item.article_number}"
+            continue
+        pool = [articles[n]["text"] for n in cited if n in articles]
+        if not pool or not any(_norm(item.quote) in _norm(t) for t in pool):
+            return False, "condition quote not found in any cited article"
+    return True, None
+
+
 def verify(payload: Payload, mode: str, articles: dict[int, dict], question: str = "") -> tuple[bool, str | None]:
     """Code-level checks; nothing here calls a model."""
     if payload.refused:
@@ -198,14 +248,21 @@ def verify(payload: Payload, mode: str, articles: dict[int, dict], question: str
                                   [c.article_number for c in payload.citations])
         if bad:
             return False, f"numbers {bad} in the answer are not in the cited articles or the question; remove or correct them"
+    if mode in ("claim", "situation") and payload.conditions:
+        return _verify_conditions(payload, articles)
     return True, None
 
 
 # --------------------------------------------------------------------------- prompts
 _SCHEMA_NOTE = (
-    "დააბრუნე მხოლოდ ვალიდური JSON (არანაირი მარკდაუნი). ველების თანმიმდევრობა დაიცავი: reasoning (2-5 წინადადება: ჯერ ჩამოთვალე შესაბამისი პირობები და თითოეული შეადარე მოცემულ ტექსტს) უნდა წინ უსწრებდეს verdict-ს:\n"
-    '{{"reasoning": "...", "refused": false, "verdict": "{verdicts}", "answer": "...", '
+    "დააბრუნე მხოლოდ ვალიდური JSON (არანაირი მარკდაუნი). ველების თანმიმდევრობა დაიცავი: reasoning, conditions, verdict, answer, citations:\n"
+    '{{"reasoning": "...", "conditions": [], "refused": false, "verdict": "{verdicts}", "answer": "...", '
     '"citations": [{{"article_number": 10, "quote": "..."}}], "refusal_reason": null}}'
+)
+_CONDITIONS_RULE = (
+    "- conditions: მუხლიდან ამოიღე ყველა პირობა, გამონაკლისი ან დებულების ნაწილი, რომელიც გადაწყვეტს საკითხს; "
+    "თითოეულს მიენიჭოს status: met (ტექსტი/ფაქტი ემთხვევა), not_met (აშკარად საპირისპიროა), unknown (სიტუაციაში/მტკიცებაში არ წერია და არ უნდა გამოიცნო). "
+    "met და not_met-ს სჭირდება quote (ზუსტად მუხლიდან) და article_number.\n"
 )
 _QUOTE_RULES = (
     "- quote შედგებოდეს მინიმუმ 4 სიტყვისგან (გარდა იმ შემთხვევისა, როცა მუხლის მთელი წინადადება უფრო მოკლეა) და მთლიანად ამართლებდეს დასკვნას; რიცხვები (საათი, წელი, ვადა) გამოიყენე მხოლოდ მუხლიდან ან მომხმარებლის ტექსტიდან, "
@@ -237,6 +294,7 @@ verdict:
 - თუ მუხლი დებულებას აკავშირებს პირობასთან ან მომავალ მომენტთან (მაგ. „იურისდიქციის აღდგენის შემდეგ“), შეამოწმე ახლა სრულდება თუ არა ეს პირობა; თუ არა, verdict=conditional.
 - contradicted მხოლოდ მაშინ, როცა მუხლი ამტკიცებს საპირისპიროს. თუ მუხლებში ეს ინფორმაცია (მაგ. კონკრეტული თანხა) საერთოდ არ არის, verdict=not_addressed.
 - answer: 1-3 წინადადება, რატომ მიიღე ეს verdict; verdict და answer ერთმანეთს არ უნდა ეწინააღმდეგებოდეს.
+{conditions_rule}
 {safety}
 {schema}
 
@@ -259,6 +317,7 @@ verdict:
 - თუ მომხმარებელი ამბობს, რომ კანონი ამას პირდაპირ ითვალისწინებს, ეს მიიღე როგორც მოცემული ფაქტი.
 - ფაქტებს ნუ დაამატებ: რაც სიტუაციაში არ წერია, ის უცნობია.
 - თუ მუხლი აკავშირებს ქმედებას პირობასთან, ვადასთან ან სხვა ორგანოს გადაწყვეტილებასთან, შეამოწმე თითოეული ცალ-ცალკე; ერთი დარღვეული პირობაც საკმარისია unlawful-ისთვის.
+{conditions_rule}
 {safety}
 {schema}
 
@@ -339,7 +398,7 @@ def build_prompt(mode: str, text: str, context: str, retry_hint: str | None) -> 
         return base.build_prompt(text, context, retry_hint) + "\nდამატებითი წესები:\n" + _QUOTE_RULES + "\n" + _ASK_COMPLETENESS
     template = CLAIM_PROMPT if mode == "claim" else SITUATION_PROMPT
     schema = _SCHEMA_NOTE.format(verdicts="|".join(VERDICTS[mode]))
-    prompt = template.format(safety=_SAFETY, schema=schema, context=context, text=text)
+    prompt = template.format(safety=_SAFETY, schema=schema, context=context, text=text, conditions_rule=_CONDITIONS_RULE)
     if retry_hint:
         prompt += f"\nწინა პასუხმა ვერ გაიარა შემოწმება: {retry_hint}. შეასწორე; quote ზუსტად უნდა ემთხვეოდეს ტექსტს.\n"
     return prompt
@@ -446,6 +505,9 @@ def verify_node(state: State) -> State:
     payload = Payload.model_validate(state["payload"])
     if state.get("gen_error"):  # a refusal produced by a crash is not a real refusal
         return {"verified": False, "error": state["gen_error"], "trace": _t("verify", ok=False, error=state["gen_error"])}
+    computed = verdict_from_conditions(state["mode"], payload.conditions)
+    if computed is not None:
+        payload.verdict = computed
     snapped = []
     for c in payload.citations:
         art = articles.get(c.article_number)
