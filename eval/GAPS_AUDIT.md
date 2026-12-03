@@ -25,6 +25,14 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
   fact and answered unlawful), hs02 (labelled lawful; the model said unclear, which is defensible because Art. 39(2)
   also requires parliament's consent within 48 hours and the scenario does not say what happened after notification).
   The hs02 label is arguable. Small set, one run, labels written by one person (the assistant), so treat as indicative.
+- **agent-v9** (condition checklist: the model marks each condition met / not_met / unknown with a quote, code computes
+  the verdict; whitespace-tolerant quote check and guarded quote repair for citations and condition quotes; thinking
+  level medium; enum-constrained router). Dev 67/71 (first run 66/71 until the repair was extended to condition quotes,
+  which fixed s13). Held-out **43/45** vs v7 41/45: fixed hs02, hs11, hs12 (the "assumed a missing fact" type), broken
+  hc01; paired exact p = 0.63. Remaining dev misses: c29, c30 (conditional claims answered "contradicted"), s08 (said
+  unclear, expected lawful), h05. Remaining held-out misses: hc01, hc16 (conditional claims answered "not_addressed").
+  Caveat: the held-out item ids were read after the v9 run, so that set is partly used up; a second frozen set is
+  needed before any final claim.
 - Pattern across both sets: the agent is strong on direct facts, numbers and refusals, and weak at (a) conditions or
   exceptions inside an article and (b) saying "unclear" instead of assuming a missing fact.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now

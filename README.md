@@ -19,10 +19,12 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
 - Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes, interactive console,
   cross-reference expansion and explicit article detection, evaluation sets (52 questions, 36 claims, 17 situations,
   18 hard questions), 55 passing tests.
-- Hard-set score for `agent-v7` (temperature 0, no test-specific hints): **67/71**, one run. Scores across versions
-  differ by a few items (v5: 66/71 and 64/71), so treat 66 to 67 as the same level. Misses: `eval/hard_report.md`.
-- Held-out set (never tuned on, run once): **41/45**; weak spots are conditions inside articles and "unclear" cases.
-  Report: `eval/heldout_report.md`.
+- Current agent `agent-v9` (condition checklist with a code-computed verdict, quote repair, thinking level medium; no
+  test-specific hints). Hard (dev) set: **67/71** (95% interval 0.86 to 0.98), same level as v7 (67/71). Scores differ
+  by a few items between runs (v5: 66/71 and 64/71). Misses: `eval/hard_report.md`.
+- Held-out set (frozen before the first run, never tuned on): v7 **41/45**, v9 **43/45** (95% interval 0.85 to 0.99).
+  Paired exact test v9 vs v7: p = 0.63, so an improvement is likely but not proven. Remaining misses are conditional
+  claims. Report: `eval/heldout_report.md`; saved runs for paired comparison: `eval/baselines/`.
 - Known gaps, with evidence and cheap fixes: `eval/GAPS_AUDIT.md` (verifier limits, small self-labelled eval sets;
   corpus confirmed latest edition).
 - Not done: 5-minute talk script, Q&A prep sheet, router accuracy run, held-out and cross-article test sets.
