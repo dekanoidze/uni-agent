@@ -516,6 +516,14 @@ def verify_node(state: State) -> State:
             if fixed:
                 snapped.append({"article": c.article_number, "before": _norm(c.quote)[:80], "after": fixed[:80]})
                 c.quote = fixed
+    for item in payload.conditions:
+        art = articles.get(item.article_number) if item.article_number is not None else None
+        if art is not None and item.quote.strip() and _norm(item.quote) not in _norm(art["text"]):
+            fixed = snap_quote(item.quote, art["text"])
+            if fixed:
+                snapped.append({"article": item.article_number, "condition": item.id,
+                                "before": _norm(item.quote)[:80], "after": fixed[:80]})
+                item.quote = fixed
     ok, err = verify(payload, state["mode"], articles, state["text"])
     if ok:
         for c in payload.citations:

@@ -222,3 +222,14 @@ def test_snap_refuses_changed_number_or_dropped_negation_or_short_quote():
     assert snap_quote("საქართველოდან მოქალაქის გაძევება შესაძლებელია", ART) is None
     assert snap_quote("მოქალაქის გაძევება დაუშვებელია", ART) is None  # fewer than 4 words
     assert snap_quote("მთლიანად სხვა ტექსტი რომელიც მუხლში არ წერია საერთოდ", ART) is None
+
+
+def test_verify_node_snaps_near_miss_condition_quote(monkeypatch):
+    monkeypatch.setattr(agent, "load_articles", lambda: [{"number": 1, "text": ART, "paragraphs": []}])
+    near = "დაკავებული პირი სასამართლოში უნდა წარედგინოს არაუგვიანეს 48 საათის"
+    payload = _p(answer="x", conditions=[{"id": "c1", "text": "t", "status": "met", "article_number": 1, "quote": near}],
+                 citations=[{"article_number": 1, "quote": "დაკავებული პირი სასამართლოში უნდა წარედგინოს არაუგვიანეს 48 საათისა"}])
+    state = {"payload": payload.model_dump(), "mode": "situation", "text": "q", "hits": [], "from_cache": True, "attempts": 0}
+    out = agent.verify_node(state)
+    assert out["verified"], out["error"]
+    assert out["payload"]["conditions"][0]["quote"] in " ".join(ART.split())
