@@ -13,6 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from uniagent import agent
+from uniagent.stats import fmt_rate
 
 ROOT = Path(__file__).resolve().parents[2]
 EVAL = ROOT / "eval"
@@ -106,6 +107,8 @@ def main(argv: list[str] | None = None) -> None:
         cites = [r["citation_ok"] for r in rows if r["citation_ok"] is not None]
         md.append(f"| {label} | {sum(r['correct'] for r in rows)}/{len(rows)} | {sum(r['verified'] for r in rows)}/{len(rows)}"
                   f" | {sum(cites)}/{len(cites)} | {sum(r['fell_back'] for r in rows)} |")
+    all_rows_ci = [r for rows in results.values() for r in rows]
+    md += ["", f"Overall: {fmt_rate(sum(r['correct'] for r in all_rows_ci), len(all_rows_ci))}"]
     if route:
         all_rows = [r for rows in results.values() for r in rows]
         md += ["", f"Router accuracy: {sum(r['mode_used'] == r['expected_mode'] for r in all_rows)}/{len(all_rows)}"]
