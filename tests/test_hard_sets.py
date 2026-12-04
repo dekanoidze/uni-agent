@@ -140,3 +140,45 @@ def test_old_pipeline_counts_only_model_refusals(monkeypatch):
     monkeypatch.setattr(run_eval, "answer_question", lambda *a, **k: fake(False, False))
     row = run_eval.run_one(q, "m")
     assert not row["correct_refusal"] and not row["hallucinated"]
+
+
+@pytest.mark.parametrize("prefix", ["heldout", "fresh"])
+def test_held_out_and_fresh_labels_are_backed_by_the_article_text(prefix, articles, corpus):
+    problems = []
+    claims = _load(f"{prefix}_claims.jsonl")
+    for c in claims:
+        if c["verdict"] == "not_addressed":
+            if c["gold"]:
+                problems.append((c["id"], "not_addressed must have empty gold"))
+            if c.get("absent") and c["absent"] in corpus:
+                problems.append((c["id"], f"'{c['absent']}' appears in the Constitution"))
+        elif not any(c["evidence"] in articles[n]["text"] for n in c["gold"] if n in articles):
+            problems.append((c["id"], f"evidence not in gold articles: {c['evidence']}"))
+    for r in _load(f"{prefix}_scenarios.jsonl"):
+        if not any(r["evidence"] in articles[n]["text"] for n in r["gold"] if n in articles):
+            problems.append((r["id"], f"evidence not in gold articles: {r['evidence']}"))
+    for r in _load(f"{prefix}_questions.jsonl"):
+        if not r["answerable"]:
+            if r["gold"]:
+                problems.append((r["id"], "unanswerable must have empty gold"))
+            continue
+        gold_text = "\n".join(articles[n]["text"] for n in r["gold"] if n in articles)
+        for n, quote in r["evidence"].items():
+            if quote not in articles[int(n)]["text"]:
+                problems.append((r["id"], f"evidence for article {n} not found: {quote}"))
+        for fact in r["must_include"]:
+            if fact not in gold_text:
+                problems.append((r["id"], f"must_include '{fact}' is not in the gold articles"))
+    assert not problems, problems
+
+
+def test_fresh_set_uses_only_articles_unused_by_earlier_sets():
+    earlier = set()
+    for name in ["questions", "hard_questions", "claims", "scenarios", "heldout_questions", "heldout_claims", "heldout_scenarios"]:
+        for r in _load(f"{name}.jsonl"):
+            earlier.update(r.get("gold", []))
+    fresh = set()
+    for name in ["fresh_claims", "fresh_scenarios", "fresh_questions"]:
+        for r in _load(f"{name}.jsonl"):
+            fresh.update(r.get("gold", []))
+    assert fresh - {19} <= set(range(1, 79)) - earlier, sorted((fresh - {19}) & earlier)

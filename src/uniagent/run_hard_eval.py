@@ -1,6 +1,7 @@
 """Score the agent on the hard sets (claims, situations, hard questions).
 
-Run: python -m uniagent.run_hard_eval [--heldout | --questions] [--route]
+Run: python -m uniagent.run_hard_eval [--heldout | --fresh | --questions] [--route]
+  --fresh      the second frozen set (eval/fresh_*.jsonl): run once, on the final version only
   --heldout    the frozen held-out sets  -> eval/heldout_results.jsonl, eval/heldout_report.md
   --questions  the 52 plain questions through the current agent -> eval/questions_results.jsonl, eval/questions_report.md
   --route      let the router pick the mode (and score its accuracy) instead of forcing the right mode.
@@ -91,6 +92,13 @@ HELDOUT_SETS = [
     ("claims", "heldout_claims.jsonl", "claim", "claim", score_claim),
     ("situations", "heldout_scenarios.jsonl", "situation", "situation", score_situation),
     ("hard questions", "heldout_questions.jsonl", "ask", "question", score_hard),
+]
+
+# Second frozen set, written only from articles no earlier set used; run once, on the final version.
+FRESH_SETS = [
+    ("claims", "fresh_claims.jsonl", "claim", "claim", score_claim),
+    ("situations", "fresh_scenarios.jsonl", "situation", "situation", score_situation),
+    ("hard questions", "fresh_questions.jsonl", "ask", "question", score_hard),
 ]
 
 # The 52 plain questions through the current agent (run_eval.py scores the older single-call pipeline).
@@ -188,15 +196,17 @@ def main(argv: list[str] | None = None) -> None:
     route = "--route" in argv
     heldout = "--heldout" in argv
     questions = "--questions" in argv
+    fresh = "--fresh" in argv
     tag = argv[argv.index("--tag") + 1] if "--tag" in argv and argv.index("--tag") + 1 < len(argv) else None
-    prefix = "heldout" if heldout else "questions" if questions else "hard"
-    sets = HELDOUT_SETS if heldout else QUESTION_SETS if questions else SETS
+    prefix = "heldout" if heldout else "fresh" if fresh else "questions" if questions else "hard"
+    sets = HELDOUT_SETS if heldout else FRESH_SETS if fresh else QUESTION_SETS if questions else SETS
     out_dir = EVAL / "runs" if tag else EVAL
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"{prefix}_{tag}" if tag else prefix
     results_path, report_path = out_dir / f"{stem}_results.jsonl", out_dir / f"{stem}_report.md"
     meta = run_meta(route)
-    title = "Held-out-set" if heldout else "Plain-question (current agent)" if questions else "Hard-set"
+    title = ("Held-out-set" if heldout else "Fresh frozen set" if fresh
+             else "Plain-question (current agent)" if questions else "Hard-set")
 
     results: dict[str, list[dict]] = {}
     out_rows: list[dict] = []
