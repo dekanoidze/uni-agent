@@ -84,3 +84,18 @@ def test_hard_eval_stops_after_three_errors_in_a_row(tmp_path, monkeypatch):
     rows = (tmp_path / "hard_results.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(rows) == 3
     assert "Run stopped early" in (tmp_path / "hard_report.md").read_text(encoding="utf-8")
+
+
+def test_untagged_run_does_not_replace_a_report_made_with_other_settings(tmp_path):
+    from uniagent.run_hard_eval import overwrite_problem
+
+    report, meta_path = tmp_path / "hard_report.md", tmp_path / "hard_results.meta.json"
+    meta = {"prompt_version": "v2", "thinking": "MEDIUM", "chunking": "article", "model": "m", "votes": 3,
+            "mode_selection": "forced", "date": "today"}
+    assert overwrite_problem(report, meta_path, meta) is None
+    report.write_text("old", encoding="utf-8")
+    assert "no recorded settings" in overwrite_problem(report, meta_path, meta)
+    meta_path.write_text(json.dumps({**meta, "prompt_version": "v1", "date": "yesterday"}), encoding="utf-8")
+    assert "prompt_version: v1 -> v2" in overwrite_problem(report, meta_path, meta)
+    meta_path.write_text(json.dumps({**meta, "date": "yesterday"}), encoding="utf-8")
+    assert overwrite_problem(report, meta_path, meta) is None

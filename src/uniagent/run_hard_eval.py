@@ -1,6 +1,6 @@
 """Score the agent on the hard sets (claims, situations, hard questions).
 
-Run: python -m uniagent.run_hard_eval [--heldout | --fresh | --questions] [--route]
+Run: python -m uniagent.run_hard_eval [--heldout | --fresh | --questions] [--route] [--tag NAME | --overwrite]
   --fresh      the second frozen set (eval/fresh_*.jsonl): run once, on the final version only
   --heldout    the frozen held-out sets  -> eval/heldout_results.jsonl, eval/heldout_report.md
   --questions  the 52 plain questions through the current agent -> eval/questions_results.jsonl, eval/questions_report.md
@@ -192,6 +192,20 @@ def _report(title: str, meta: dict, results: dict[str, list[dict]], route: bool,
     return md
 
 
+CONFIG_KEYS = ("prompt_version", "thinking", "chunking", "model", "votes", "mode_selection")
+
+
+def overwrite_problem(report_path: Path, meta_path: Path, meta: dict) -> str | None:
+    """Why an untagged run must not replace an official report, or None if it may."""
+    if not report_path.exists():
+        return None
+    if not meta_path.exists():
+        return f"{report_path.name} exists and has no recorded settings"
+    old = json.loads(meta_path.read_text(encoding="utf-8"))
+    diff = [f"{k}: {old.get(k)} -> {meta.get(k)}" for k in CONFIG_KEYS if old.get(k) != meta.get(k)]
+    return f"{report_path.name} was made with different settings ({'; '.join(diff)})" if diff else None
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = list(argv if argv is not None else sys.argv[1:])
     route = "--route" in argv
@@ -206,6 +220,10 @@ def main(argv: list[str] | None = None) -> None:
     stem = f"{prefix}_{tag}" if tag else prefix
     results_path, report_path = out_dir / f"{stem}_results.jsonl", out_dir / f"{stem}_report.md"
     meta = run_meta(route)
+    problem = None if tag or "--overwrite" in argv else overwrite_problem(
+        report_path, out_dir / f"{stem}_results.meta.json", meta)
+    if problem:
+        raise SystemExit(f"{problem}. Use --tag NAME to write to eval/runs/, or --overwrite to replace it.")
     title = ("Held-out-set" if heldout else "Fresh frozen set" if fresh
              else "Plain-question (current agent)" if questions else "Hard-set")
 

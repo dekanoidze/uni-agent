@@ -179,10 +179,13 @@ def main(model_keys: list[str] | None = None) -> None:
             )
         del model
 
-    write_report(results, n_ans=sum(q["answerable"] for q in questions), n_unans=sum(not q["answerable"] for q in questions))
+    # A run on a subset of models must not replace the full comparison report.
+    path = REPORT if set(keys) == set(MODELS) else REPORT.with_name(f"retrieval_report_{'_'.join(keys)}.md")
+    write_report(results, n_ans=sum(q["answerable"] for q in questions), n_unans=sum(not q["answerable"] for q in questions),
+                 path=path)
 
 
-def write_report(results: list[dict], n_ans: int, n_unans: int) -> None:
+def write_report(results: list[dict], n_ans: int, n_unans: int, path: Path = REPORT) -> None:
     lines = [
         "# Retrieval spike report",
         "",
@@ -206,8 +209,8 @@ def write_report(results: list[dict], n_ans: int, n_unans: int) -> None:
         for qid, question, gold, top3 in r["misses"]:
             lines.append(f"- {qid} gold={gold} top3={top3} | {question}")
         lines.append("")
-    REPORT.write_text("\n".join(lines), encoding="utf-8")
-    print(f"wrote {REPORT}")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote {path}")
 
 
 if __name__ == "__main__":
