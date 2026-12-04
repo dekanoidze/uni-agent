@@ -150,7 +150,8 @@ def _call_gemini(model: str, question: str, context: str, retry_hint: str | None
 
 # Free tier allows 10 requests/minute on Flash-Lite: keep a safe gap between uncached calls
 # and back off when the API still answers 429 / RESOURCE_EXHAUSTED.
-MIN_SECONDS_BETWEEN_CALLS = 6.5
+# A paid key allows far more; set UNIAGENT_MIN_INTERVAL (seconds), e.g. 1.
+MIN_SECONDS_BETWEEN_CALLS = float(os.getenv("UNIAGENT_MIN_INTERVAL", "6.5"))
 _last_call_at = 0.0
 
 
