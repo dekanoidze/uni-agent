@@ -100,3 +100,43 @@ def test_hard_eval_report_names_the_verifier_rule_for_a_fallback(tmp_path, monke
     rhe.main([])
     assert "verifier said: quote too short" in (tmp_path / "hard_report.md").read_text(encoding="utf-8")
     assert "quote too short" in (tmp_path / "hard_results.jsonl").read_text(encoding="utf-8")
+
+
+def _state(refused, trace_nodes, citations=()):
+    return {"mode": "ask", "verified": not refused or "fallback" not in trace_nodes,
+            "payload": {"refused": refused, "answer": "" if refused else "x", "refusal_reason": "r" if refused else None,
+                        "verdict": None, "citations": list(citations)},
+            "trace": [{"node": n} for n in trace_nodes]}
+
+
+def test_safety_fallback_is_not_a_correct_refusal_but_a_model_refusal_is():
+    from uniagent.run_hard_eval import score_hard
+    trap = {"answerable": False, "type": "nonexistent_article"}
+    real = score_hard(trap, _state(True, ["generate", "verify"]))
+    fallback = score_hard(trap, _state(True, ["generate", "verify", "generate", "verify", "fallback"]))
+    assert real["correct"] and real["got"] == "REFUSED"
+    assert not fallback["correct"] and fallback["got"] == "FALLBACK"
+
+
+def test_plain_questions_without_must_include_are_scored_by_citation():
+    from uniagent.run_hard_eval import score_hard
+    q = {"answerable": True, "gold": [13]}
+    assert score_hard(q, _state(False, ["generate", "verify"], [{"article_number": 13, "quote": "q"}]))["correct"]
+    assert not score_hard(q, _state(False, ["generate", "verify"], [{"article_number": 14, "quote": "q"}]))["correct"]
+
+
+def test_old_pipeline_counts_only_model_refusals(monkeypatch):
+    from types import SimpleNamespace
+    from uniagent import run_eval
+
+    def fake(refused, verified):
+        payload = SimpleNamespace(refused=refused, citations=[], answer="", refusal_reason="r")
+        return SimpleNamespace(payload=payload, verified=verified, verify_error=None if verified else "bad quote",
+                               retrieved_articles=[], from_cache=False)
+
+    q = {"id": "q99", "question": "x", "answerable": False, "gold": []}
+    monkeypatch.setattr(run_eval, "answer_question", lambda *a, **k: fake(True, True))
+    assert run_eval.run_one(q, "m")["correct_refusal"]
+    monkeypatch.setattr(run_eval, "answer_question", lambda *a, **k: fake(False, False))
+    row = run_eval.run_one(q, "m")
+    assert not row["correct_refusal"] and not row["hallucinated"]

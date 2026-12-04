@@ -1,4 +1,7 @@
-"""End-to-end evaluation of the answer pipeline (retrieve -> Gemini -> code verifier).
+"""End-to-end evaluation of the older single-call answer pipeline (answer.py, retrieve -> Gemini -> code verifier).
+
+This is the baseline pipeline, not the LangGraph agent. The current agent on the same 52 questions:
+python -m uniagent.run_hard_eval --questions
 
 Run:  python -m uniagent.run_eval [model] [--limit N]
 Writes: eval/answer_report.md and eval/answer_results.jsonl
@@ -10,7 +13,7 @@ All metrics are computed by code (no LLM judge):
     citation correct   answered AND it cites a gold article
     false refusal      refused, or answer failed the quote check (system falls back to refusal)
   unanswerable questions:
-    correct refusal    refused, or answer failed the quote check
+    correct refusal    the model itself refused (a failed quote check is a safety fallback, not a correct refusal)
     hallucination      answered AND passed the quote check (the dangerous case)
 """
 
@@ -61,7 +64,8 @@ def run_one(q: dict, model: str) -> dict:
         row["retrieval_hit"] = bool(set(q["gold"]) & set(res.retrieved_articles))
         row["citation_correct"] = answered and bool(set(q["gold"]) & set(cited))
     else:
-        row["correct_refusal"] = not answered
+        row["correct_refusal"] = res.payload.refused and res.verified
+        row["hallucinated"] = answered
     return row
 
 
@@ -80,7 +84,8 @@ def summarize(rows: list[dict]) -> dict:
         "false_refusal": pct(sum(not r["answered"] for r in ans), len(ans)),
         "unverified_after_retries": sum(1 for r in ok if not r["verified"]),
         "correct_refusal": pct(sum(r["correct_refusal"] for r in una), len(una)),
-        "hallucination": pct(sum(not r["correct_refusal"] for r in una), len(una)),
+        "hallucination": pct(sum(r["hallucinated"] for r in una), len(una)),
+        "unanswerable_fallback": sum(1 for r in una if not r["verified"]),
     }
 
 
@@ -102,6 +107,7 @@ def write_report(model: str, rows: list[dict], s: dict) -> None:
         f"| Unanswerable questions | {s['n_unanswerable']} |",
         f"| **Correct refusals (unanswerable)** | **{f(s['correct_refusal'])}** |",
         f"| Hallucinated answers (unanswerable) | {f(s['hallucination'])} |",
+        f"| Unanswerable questions that ended in the safety fallback (not counted as correct) | {s['unanswerable_fallback']} |",
         f"| Questions where the quote check failed after retries | {s['unverified_after_retries']} |",
         f"| Run errors | {s['errors']} |",
         "",
@@ -115,8 +121,10 @@ def write_report(model: str, rows: list[dict], s: dict) -> None:
         elif r["answerable"] and not r["citation_correct"]:
             why = "refused" if not r["answered"] else f"cited {r['cited']}"
             bad.append(f"- {r['id']} gold={r['gold']} retrieved={r['retrieved']} -> {why} | {r['question']}")
-        elif not r["answerable"] and not r["correct_refusal"]:
+        elif not r["answerable"] and r["hallucinated"]:
             bad.append(f"- {r['id']} HALLUCINATED cited={r['cited']} | {r['question']} | {r['answer'][:120]}")
+        elif not r["answerable"] and not r["correct_refusal"]:
+            bad.append(f"- {r['id']} SAFETY FALLBACK (quote check failed, not a real refusal) | {r['question']} | {r['verify_error']}")
     lines += bad or ["none"]
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
