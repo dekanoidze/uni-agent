@@ -115,9 +115,10 @@ def run_meta(route: bool) -> dict:
     from datetime import datetime
 
     from uniagent import answer
-    from uniagent.retrieve import chunking_mode
+    from uniagent.retrieve import chunking_mode, retrieval_mode
 
     return {"prompt_version": agent.PROMPT_VERSION, "thinking": agent.THINKING_LEVEL, "chunking": chunking_mode(),
+            "retrieval": retrieval_mode(),
             "model": agent.DEFAULT_MODEL, "votes": agent.VOTES, "schema": agent.USE_SCHEMA, "cache": "on" if agent.USE_CACHE else "off (fresh model calls)",
             "min_interval_s": answer.MIN_SECONDS_BETWEEN_CALLS, "mode_selection": "router" if route else "forced",
             "date": datetime.now().isoformat(timespec="seconds")}
@@ -192,7 +193,7 @@ def _report(title: str, meta: dict, results: dict[str, list[dict]], route: bool,
     return md
 
 
-CONFIG_KEYS = ("prompt_version", "thinking", "chunking", "model", "votes", "schema", "mode_selection")
+CONFIG_KEYS = ("prompt_version", "thinking", "chunking", "retrieval", "model", "votes", "schema", "mode_selection")
 
 
 def overwrite_problem(report_path: Path, meta_path: Path, meta: dict) -> str | None:

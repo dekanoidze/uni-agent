@@ -96,6 +96,72 @@ def retrieve(question: str, top_k: int = 3) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------- lexical search (opt-in hybrid)
+# UNIAGENT_RETRIEVAL=hybrid: the dense top-k is kept and the best keyword hits not already in it are added.
+# (Rank fusion was also tested and lost dense hits; see eval/hybrid_ablation_report.md.)
+# Keywords are character 4-grams inside words, so Georgian inflections ("ვადა", "ვადის") still share most features.
+NGRAM = 4
+RRF_K = 60  # the usual constant from the reciprocal rank fusion paper; not tuned here
+KEYWORD_EXTRA = 2
+
+
+def retrieval_mode() -> str:
+    return os.getenv("UNIAGENT_RETRIEVAL", "dense").strip().lower()
+
+
+def _ngrams(text: str) -> list[str]:
+    grams: list[str] = []
+    for w in re.findall(r"\w+", text.lower()):
+        w = f" {w} "
+        grams += [w[i:i + NGRAM] for i in range(max(1, len(w) - NGRAM + 1))]
+    return grams
+
+
+@lru_cache(maxsize=1)
+def _lexical_index() -> tuple[tuple[int, ...], list[dict[str, float]], dict[str, float]]:
+    """TF-IDF vectors (sublinear tf, L2-normalised) over the same article chunks the dense index uses."""
+    chunks = article_chunks(load_articles())
+    counts = []
+    for c in chunks:
+        tf: dict[str, int] = {}
+        for g in _ngrams(c["text"]):
+            tf[g] = tf.get(g, 0) + 1
+        counts.append(tf)
+    n = len(counts)
+    df: dict[str, int] = {}
+    for tf in counts:
+        for g in tf:
+            df[g] = df.get(g, 0) + 1
+    idf = {g: float(np.log((1 + n) / (1 + d)) + 1) for g, d in df.items()}
+    vecs = []
+    for tf in counts:
+        v = {g: (1 + np.log(c)) * idf[g] for g, c in tf.items()}
+        norm = float(np.sqrt(sum(x * x for x in v.values()))) or 1.0
+        vecs.append({g: x / norm for g, x in v.items()})
+    return tuple(c["article"] for c in chunks), vecs, idf
+
+
+def lexical_scores(question: str) -> np.ndarray:
+    _, vecs, idf = _lexical_index()
+    q: dict[str, float] = {}
+    for g in _ngrams(question):
+        if g in idf:
+            q[g] = q.get(g, 0) + 1
+    qv = {g: (1 + np.log(c)) * idf[g] for g, c in q.items()}
+    norm = float(np.sqrt(sum(x * x for x in qv.values()))) or 1.0
+    return np.array([sum(w * v.get(g, 0.0) for g, w in qv.items()) / norm for v in vecs])
+
+
+def fused_order(dense: np.ndarray, lexical: np.ndarray) -> np.ndarray:
+    """Indices ranked by reciprocal rank fusion of two score arrays (higher score = better)."""
+    rank_d = np.empty(len(dense), dtype=int)
+    rank_d[np.argsort(-dense)] = np.arange(len(dense))
+    rank_l = np.empty(len(lexical), dtype=int)
+    rank_l[np.argsort(-lexical)] = np.arange(len(lexical))
+    fused = 1.0 / (RRF_K + 1 + rank_d) + 1.0 / (RRF_K + 1 + rank_l)
+    return np.argsort(-fused, kind="stable")
+
+
 # --------------------------------------------------------------------------- references
 # Georgian ordinals: 13-ე, 1-ლი, მე-13, or a bare number; lists like "21-ე და 26-ე მუხლებში".
 _ORD = r"(?:მე-\d+|\d+(?:-(?:ე|ლი))?)"
@@ -170,6 +236,14 @@ def retrieve_with_context(
         chosen.setdefault(n, "named in question")
     for i in np.argsort(-sims_main)[:top_k]:
         chosen.setdefault(numbers[i], "search")
+    if retrieval_mode() == "hybrid":
+        added = 0
+        for i in np.argsort(-lexical_scores(question)):
+            if added == KEYWORD_EXTRA:
+                break
+            if numbers[i] not in chosen:
+                chosen[numbers[i]] = "keyword search"
+                added += 1
     for qv in q_vecs[1:]:
         for i in np.argsort(-(doc_vecs @ qv))[:3]:
             chosen.setdefault(numbers[i], "search (planned topic)")

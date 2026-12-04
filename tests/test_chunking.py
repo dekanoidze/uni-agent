@@ -1,3 +1,5 @@
+import numpy as np
+
 from uniagent import retrieve as R
 
 
@@ -22,6 +24,35 @@ def test_window_text_merges_neighbours_without_repeating_overlap_and_marks_gaps(
     assert all(near.count(s) == 1 for s in sents if s in near)
     far = R._window_text(chunks, members, {0, len(chunks) - 1})
     assert "[…]" in far
+
+
+def test_keyword_scores_match_inflected_word_forms():
+    arts = R.load_articles()
+    scores = R.lexical_scores("დემოკრატიული რესპუბლიკის ხალხის ძალაუფლება")
+    assert arts[int(scores.argmax())]["number"] == 3
+
+
+def test_hybrid_keeps_dense_top_k_and_adds_keyword_hits(monkeypatch):
+    numbers = tuple(range(1, 11))
+    vecs = np.eye(10)
+
+    class Enc:
+        def encode(self, texts, **kw):
+            return np.array([vecs[0] + 0.5 * vecs[1] + 0.4 * vecs[2] for _ in texts])
+
+    monkeypatch.setattr(R, "_passage_vectors", lambda: (numbers, vecs))
+    monkeypatch.setattr(R, "_encoder", lambda: Enc())
+    monkeypatch.setattr(R, "load_articles", lambda: [{"number": n, "title": "t", "text": "x"} for n in numbers])
+    monkeypatch.setattr(R, "reference_map", lambda: {})
+    monkeypatch.setattr(R, "named_articles", lambda q: [])
+    monkeypatch.setattr(R, "lexical_scores", lambda q: np.array([9, 0, 0, 0, 0, 0, 0, 0, 5, 7]))
+
+    monkeypatch.setenv("UNIAGENT_RETRIEVAL", "dense")
+    dense = [h["article_number"] for h in R.retrieve_with_context("q", top_k=3)]
+    monkeypatch.setenv("UNIAGENT_RETRIEVAL", "hybrid")
+    hits = R.retrieve_with_context("q", top_k=3)
+    assert [h["article_number"] for h in hits][:3] == dense == [1, 2, 3]
+    assert [(h["article_number"], h["via"]) for h in hits[3:]] == [(10, "keyword search"), (9, "keyword search")]
 
 
 def test_every_window_sentence_comes_from_the_article():

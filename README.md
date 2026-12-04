@@ -65,6 +65,8 @@ Other commands:
 Evaluation settings: `UNIAGENT_NO_CACHE=1` forces fresh model calls (noise runs), `UNIAGENT_MIN_INTERVAL` sets the pause
 between calls (default 6.5 s for the free tier; 0.5 on a paid key), `UNIAGENT_VOTES` sets the vote (1 = off). Without
 `--tag`, a run refuses to replace an official report that was made with different settings.
+`UNIAGENT_RETRIEVAL=hybrid` adds the 2 best keyword (character 4-gram) hits to the embedding top 5. It is off by default:
+it showed no gain on dev and held-out (see `eval/hybrid_ablation_report.md` and the retrieval row in `eval/GAPS_AUDIT.md`).
 Set `UNIAGENT_DEVICE=cpu` to run the embedding model on the CPU when the GPU is busy. Article vectors are cached in `.cache/embeddings/`.
 
 Put `GEMINI_API_KEY=...` in a local `.env` file (it is git-ignored and must never be committed).
