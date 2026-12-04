@@ -33,15 +33,20 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
   | v11.1 + vote | 69-71 | 42-44 |
   | **v11.2 + vote** | **68-71** | **44-45** |
 
-  Both sets have informed design decisions (see `eval/GAPS_AUDIT.md`), so read them as development numbers. The
-  unbiased number comes from the fresh frozen set (`eval/fresh_*.jsonl`, committed before any run), run once on the
-  final version. Noise reports: `eval/variance_*.md`; per-run files: `eval/runs/`.
+  Both sets have informed design decisions (see `eval/GAPS_AUDIT.md`), so read them as development numbers.
+- **Fresh frozen set (the unbiased number): 37/40** (95% interval 0.80 to 0.97): claims 14/16, situations 12/12,
+  questions 11/12; every quote verified, no fallback refusals. The 40 items come from 21 articles no other set uses;
+  they were committed and pushed before any run, and run once on the frozen agent (pushed first as `4237828`).
+  Report: `eval/fresh_report.md`. Misses: fc03 and fq11 (retrieval did not bring Article 3, so the agent said the
+  articles do not cover it; it did not invent an answer), fc06 (answer states the condition but labels the claim
+  "supported" instead of "conditional").
+  Noise reports: `eval/variance_*.md`; per-run files: `eval/runs/`.
 - Plain questions through the agent: 52/52 on `agent-v10` (`eval/questions_report.md`; ask mode has not changed
   since). Router: dev 71/71, held-out 44/45.
 - Retrieval: whole articles (78 chunks) stay the default; smaller chunks gave the same recall and accuracy
   (`eval/chunk_ablation_report.md`).
 - Known gaps and limitations, with evidence: `eval/GAPS_AUDIT.md`.
-- Not done: run of the fresh frozen set, 5-minute talk script, Q&A prep sheet.
+- Not done: 5-minute talk script, Q&A prep sheet.
 - This is a study project and not legal advice.
 
 ## Run

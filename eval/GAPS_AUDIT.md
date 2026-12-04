@@ -3,6 +3,17 @@
 Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a number from this repo.
 
 ## Where we stand
+- **Fresh frozen set, run once on the final agent: 37/40** (95% interval 0.80 to 0.97; `eval/fresh_report.md`).
+  Claims 14/16, situations 12/12, questions 11/12; 40/40 quotes verified, no fallbacks. The agent was pushed as
+  `4237828` before the run. Misses:
+  - fc03 and fq11 (same rule, Art. 3(4): the current term of an elected body may not be shortened or extended).
+    **Retrieval miss**: Article 3 ("Democracy") was not in the top 5 for either text (checked offline: top hits were
+    Art. 35, 24, 37, 52, 74 and 60, 35, 52, 71, 24). The model answered "not covered by the provided articles" instead of
+    inventing an answer. This is a failure type the dev and held-out sets did not show: a rule whose words do not match
+    its article's main topic.
+  - fc06: the answer states the condition ("if it violates others' rights") but labels the claim "supported" instead
+    of "conditional". The label is arguable; it was not changed after the run.
+  These items were not used to change the agent.
 - **Final agent: `agent-v11.2` with the adaptive vote** (3 fresh runs each, cache off; `eval/variance_v112_dev.md`,
   `eval/variance_v112_heldout.md`). Dev **68-71/71**, held-out **44-45/45**. No item was wrong in every run. Every
   situation was correct in all 6 runs. Items that still flip: c24, c28, h05 (dev) and hc16 (held-out, correct once).
@@ -98,7 +109,7 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
 ## 3. Embedding and retrieval
 | Gap | Evidence | Fix |
 |---|---|---|
-| Dense search only | No sparse/lexical signal; explicit "მუხლი 13" is now handled by a regex (`named_articles`). | Done for citations; sparse blend skipped (needs another library, guessed weights). |
+| Dense search only | No sparse/lexical signal; explicit "მუხლი 13" is now handled by a regex (`named_articles`). The fresh set exposed the cost: Art. 3's rule on terms of elected bodies was not retrieved for two items (fc03, fq11), because the article's topic ("Democracy") does not match the wording. | **Next fix**: blend a lexical (keyword) score with the dense score, measured on dev and held-out. It cannot be validated on the fresh set any more. |
 | Chapter title in the embedding | Tested: hit@1 91.3% -> 90.2%, MRR 0.944 -> 0.937. | Not adopted (`WITH_CHAPTER=False`). |
 | Cross-references cover few articles | Only 5 of 78 articles cite another article (46, 66, 68, 71, 77). Helpers use only the top two results and add at most 3 articles. | Fine for now; s12 now gets Art. 26 through Art. 71. |
 | No similarity threshold | The top score is logged in the trace but not used; refusal depends on the model. | Optionally refuse early when the best score is very low (measure first). |
