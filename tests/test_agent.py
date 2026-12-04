@@ -301,3 +301,13 @@ def test_vote_is_skipped_for_ask_mode(fake_env, monkeypatch):
     calls = fake_env([PLAN, _reply(answer="48 საათი", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])])
     st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "ask", "trace": []})
     assert st["verified"] and len(calls) == 2 and not any(s["node"] == "vote" for s in st["trace"])
+
+
+@pytest.mark.parametrize("status", ["pending", "exception"])
+def test_situation_rejects_claim_only_statuses(status):
+    pl = _p(verdict="unclear", answer="x", citations=[{"article_number": 13, "quote": GOOD_QUOTE}],
+            conditions=[{"id": "c1", "text": "t", "status": status, "article_number": 13, "quote": GOOD_QUOTE}])
+    ok, err = verify(pl, "situation", ARTICLES)
+    assert not ok and "only for claims" in err
+    pl.verdict = "conditional"
+    assert verify(pl, "claim", ARTICLES)[0]

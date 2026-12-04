@@ -38,7 +38,7 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v11.1"
+PROMPT_VERSION = "agent-v11.2"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
@@ -202,9 +202,12 @@ def verdict_from_conditions(mode: str, conditions: list[ConditionCheck]) -> str 
     return None
 
 
-def _verify_conditions(payload: Payload, articles: dict[int, dict]) -> tuple[bool, str | None]:
+def _verify_conditions(payload: Payload, articles: dict[int, dict], mode: str = "claim") -> tuple[bool, str | None]:
     cited = {c.article_number for c in payload.citations}
     for item in payload.conditions:
+        if mode == "situation" and item.status in ("pending", "exception"):
+            return False, (f"status {item.status} is only for claims; in a situation mark the condition met "
+                           "(the case falls under the exception / a later duty does not change lawfulness) or not_met")
         if item.status not in ("met", "not_met", "pending", "exception"):
             continue
         if not item.quote.strip():
@@ -258,7 +261,7 @@ def verify(payload: Payload, mode: str, articles: dict[int, dict], question: str
         if bad:
             return False, f"numbers {bad} in the answer are not in the cited articles or the question; remove or correct them"
     if mode in ("claim", "situation") and payload.conditions:
-        return _verify_conditions(payload, articles)
+        return _verify_conditions(payload, articles, mode)
     return True, None
 
 
@@ -271,7 +274,7 @@ _SCHEMA_NOTE = (
 _CONDITIONS_RULE = (
     "- conditions: მუხლიდან ამოიღე ყველა პირობა, გამონაკლისი ან დებულების ნაწილი, რომელიც გადაწყვეტს საკითხს; "
     "თითოეულს მიენიჭოს status: met (ტექსტი/ფაქტი ემთხვევა), not_met (აშკარად საპირისპიროა), unknown (სიტუაციაში/მტკიცებაში არ წერია და არ უნდა გამოიცნო), "
-    "pending (თვით მუხლი აწესებს, რომ დებულება ძალაში შედის ან მოქმედებს მხოლოდ მომავალი მოვლენის ან გარდამავალი პირობის შესრულების შემდეგ, რომელიც ჯერ არ დამდგარა; "
+    "pending (მხოლოდ მტკიცების შემოწმებისას: თვით მუხლი აწესებს, რომ დებულება ძალაში შედის ან მოქმედებს მხოლოდ მომავალი მოვლენის ან გარდამავალი პირობის შესრულების შემდეგ, რომელიც ჯერ არ დამდგარა; "
     "ეს არ არის not_met, რადგან მტკიცება არ არის მცდარი, არამედ მხოლოდ პირობითია), "
     "exception (მხოლოდ მტკიცების შემოწმებისას: მუხლი უშვებს შემთხვევას, როდესაც მტკიცებაში ნათქვამი წესი არ მოქმედებს, "
     "მაგ. მტკიცება ამბობს „მხოლოდ X-ით“, მუხლი კი იმავეს X-ის გარეშეც უშვებს, ან მტკიცება მოქმედებას უპირობოდ წარმოადგენს, მუხლით კი ის მხოლოდ ვინმეს მოთხოვნით ხდება; "
@@ -332,6 +335,8 @@ verdict:
 - answer-ში ჩამოთვალე პირობები და დაწერე თითოეული შესრულებულია თუ არა.
 - თუ მომხმარებელი ამბობს, რომ კანონი ამას პირდაპირ ითვალისწინებს, ეს მიიღე როგორც მოცემული ფაქტი.
 - ფაქტებს ნუ დაამატებ: რაც სიტუაციაში არ წერია, ის უცნობია.
+- თუ შეკითხვა მხოლოდ კონკრეტულ მოთხოვნებს ეხება (მაგ. „აკმაყოფილებს თუ არა ასაკის მოთხოვნას?“), შეაფასე მხოლოდ ისინი; სხვა მოთხოვნები conditions-ში არ შეიტანო.
+- pending და exception სიტუაციის შეფასებისას არ გამოიყენება: შემდგომი ვალდებულება (მაგ. შემდეგ რა უნდა მოხდეს) ქმედების კანონიერებას არ ცვლის, ხოლო თუ ქმედება მუხლის გამონაკლისში ხვდება, ეს პირობა met-ია.
 - თუ მუხლი აკავშირებს ქმედებას პირობასთან, ვადასთან ან სხვა ორგანოს გადაწყვეტილებასთან, შეამოწმე თითოეული ცალ-ცალკე; ერთი დარღვეული პირობაც საკმარისია unlawful-ისთვის.
 {conditions_rule}
 {safety}
