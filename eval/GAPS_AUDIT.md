@@ -13,7 +13,7 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
 - Correction: earlier I called h03 and h05 keyword-scorer misses. After reading the answers that was wrong: both were
   incomplete (h03 left out the Constitutional Court step of Art. 48; h05 left out the initiation step). The v7
   completeness rule fixed h03.
-- History: v4 67/71; v5 66/71 and 64/71 on a second run (`variance_report.md`; v5's minimum quote length rejected correct
+- History: v4 67/71; v5 66/71 and 64/71 on a second run (v5's minimum quote length rejected correct
   short quotes); v6 67/71; v7 67/71. The claims and situations prompts did not change between v6 and v7, yet c28 flipped
   (and c09, c21, c30 behaved differently): the spread between runs is a few items, so 66 to 67 means the same level.
 - **Held-out set** (`eval/heldout_*.jsonl`, 18 claims, 12 situations, 15 questions; written from article text before any

@@ -1,6 +1,6 @@
 """Run-to-run variance: the same agent and items run several times; how much does the result move?
 
-Run: python -m uniagent.variance_report RUN1.jsonl RUN2.jsonl [RUN3.jsonl ...] [--out eval/variance_report.md]
+Run: python -m uniagent.variance_report RUN1.jsonl RUN2.jsonl [RUN3.jsonl ...] [--out eval/variance_NAME.md]
                                         [--title "v10 dev, cache bypassed"]
 Without --out the report is only printed, so an existing report is never overwritten by accident.
 """
