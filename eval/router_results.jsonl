@@ -41,12 +41,12 @@
 {"id": "s05", "text": "მე პოლიციაში ვმსახურობ და მინდა წინასწარი ნებართვის გარეშე მშვიდობიანი აქცია გავმართო.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s06", "text": "მე 17 წლის ვარ და მინდა არჩევნებზე ხმის მიცემა.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s07", "text": "მე 26 წლის ვარ და საქართველოში 8 წელია ვცხოვრობ. მინდა პარლამენტის წევრობაზე კენჭისყრა.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
-{"id": "s08", "text": "მე 41 წლის ვარ და საქართველოში 16 წელია ვცხოვრობ. აკმაყოფილებს თუ არა ეს პრეზიდენტად არჩევის ასაკისა და ცხოვრების მოთხოვნას?", "expected": "situation", "got": "ask", "how": "model", "fallback": false}
+{"id": "s08", "text": "მე 41 წლის ვარ და საქართველოში 16 წელია ვცხოვრობ. აკმაყოფილებს თუ არა ეს პრეზიდენტად არჩევის ასაკისა და ცხოვრების მოთხოვნას?", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s09", "text": "პარლამენტმა კანონი მიიღო. პრეზიდენტმა 3 კვირის განმავლობაში არც ხელი მოაწერა და არც შენიშვნებით დაუბრუნა პარლამენტს.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s10", "text": "პრემიერ-მინისტრმა თავისი გადაწყვეტილებით გაათავისუფლა ერთ-ერთი მინისტრი.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s11", "text": "პარლამენტმა მიიღო კანონი, რომელიც ზრდის მიმდინარე წლის ბიუჯეტის ხარჯებს, მთავრობის თანხმობის გარეშე.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s12", "text": "საომარი მდგომარეობის დროს პრეზიდენტმა დეკრეტით შეზღუდა გაფიცვის უფლება.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
-{"id": "s13", "text": "საგანგებო მდგომარეობის დროს პრეზიდენტმა დეკრეტით შეზღუდა განათლების მიღების უფლება.", "expected": "situation", "got": "claim", "how": "model", "fallback": false}
+{"id": "s13", "text": "საგანგებო მდგომარეობის დროს პრეზიდენტმა დეკრეტით შეზღუდა განათლების მიღების უფლება.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s14", "text": "დამსაქმებელმა სამსახურიდან გამათავისუფლა. არ ვიცი, ეს კანონიერია თუ არა.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s15", "text": "ჩემი მეზობელი საქართველოს და სხვა ქვეყნის მოქალაქეც არის და პრემიერ-მინისტრობას აპირებს.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}
 {"id": "s16", "text": "პოლიციამ სახლში ჩხრეკა ჩაატარა სასამართლოს გადაწყვეტილების გარეშე გადაუდებელი აუცილებლობის გამო, რასაც კანონი პირდაპირ ითვალისწინებს. სასამართლოს ამის შესახებ 30 საათის შემდეგ შეატყობინეს.", "expected": "situation", "got": "situation", "how": "model", "fallback": false}

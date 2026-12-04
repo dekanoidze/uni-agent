@@ -41,6 +41,10 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
   contaminated. Held-out **43/45**, identical to v9 (fixed none, broke none); hc01 now "contradicted" (was
   "not_addressed"), hc16 still "not_addressed", both expected "conditional". The rule helps the transitional type only;
   hc16 is a skipped condition, a different failure.
+- **Router after tuning** (enum-constrained output, fresh few-shot examples, minimal thinking; `eval/router_report.md`,
+  `eval/router_heldout_report.md`): dev 71/71 (was 69/71), held-out 44/45 (was 41/45), no fallbacks. The one
+  disagreement, hs09 ("a person who enlisted in the defence forces remains a party member"), is written as a statement, so
+  "claim" is defensible; the gold label stays "situation". The router was tuned on dev, so held-out is the fairer number.
 - **Measured noise of agent-v10** (3 fresh runs each, cache off; `eval/variance_v10_dev.md`, `eval/variance_v10_heldout.md`).
   Dev 69, 68, 71 of 71 (spread 3 items; mean 69.3). Held-out 43, 43, 42 of 45 (spread 1; mean 42.7). The reported 70/71
   and 43/45 sit inside these ranges. One dev run reached 71/71 by chance: c22, s08 and h05 flip between runs, so 71/71 is
