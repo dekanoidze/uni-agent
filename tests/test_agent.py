@@ -246,3 +246,22 @@ def test_pending_condition_needs_a_quote():
     pl = _p(answer="x", conditions=[{"id": "c1", "text": "t", "status": "pending", "article_number": 13, "quote": ""}])
     ok, err = agent._verify_conditions(pl, ARTICLES)
     assert not ok and "needs a quote" in err
+
+
+def test_exception_condition_makes_a_claim_conditional_but_a_wrong_detail_still_contradicts():
+    exc = ConditionCheck(text="t", status="exception", article_number=1, quote="x")
+    assert verdict_from_conditions("claim", [ConditionCheck(status="met", quote="y"), exc]) == "conditional"
+    assert verdict_from_conditions("claim", [exc]) == "conditional"
+    assert verdict_from_conditions("claim", [ConditionCheck(status="not_met"), exc]) == "contradicted"
+
+
+def test_quoted_unknown_conditions_never_produce_not_addressed():
+    quoted = ConditionCheck(text="t", status="unknown", article_number=1, quote="მუხლის ტექსტი")
+    assert verdict_from_conditions("claim", [quoted]) is None
+    assert verdict_from_conditions("claim", [ConditionCheck(text="t", status="unknown")]) == "not_addressed"
+
+
+def test_exception_condition_needs_a_quote():
+    pl = _p(answer="x", conditions=[{"id": "c1", "text": "t", "status": "exception", "article_number": 13, "quote": ""}])
+    ok, err = agent._verify_conditions(pl, ARTICLES)
+    assert not ok and "needs a quote" in err

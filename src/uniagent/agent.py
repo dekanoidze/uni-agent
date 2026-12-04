@@ -37,7 +37,7 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v10"
+PROMPT_VERSION = "agent-v11"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
@@ -64,7 +64,7 @@ class Citation(BaseModel):
 class ConditionCheck(BaseModel):
     id: str = ""
     text: str = ""
-    status: Literal["met", "not_met", "pending", "unknown"] = "unknown"
+    status: Literal["met", "not_met", "pending", "exception", "unknown"] = "unknown"
     article_number: int | None = None
     quote: str = ""
 
@@ -187,19 +187,22 @@ def verdict_from_conditions(mode: str, conditions: list[ConditionCheck]) -> str 
     if mode == "claim":
         if any(s == "not_met" for s in statuses):
             return "contradicted"
-        if any(s == "pending" for s in statuses):
+        if any(s in ("pending", "exception") for s in statuses):
             return "conditional"
         if statuses and all(s == "met" for s in statuses):
             return "supported"
         if any(s == "unknown" for s in statuses):
-            return "conditional" if any(s == "met" for s in statuses) else "not_addressed"
+            if any(s == "met" for s in statuses):
+                return "conditional"
+            # A quote from the article means the article does address the claim; keep the model's own verdict.
+            return None if any(c.quote.strip() for c in conditions) else "not_addressed"
     return None
 
 
 def _verify_conditions(payload: Payload, articles: dict[int, dict]) -> tuple[bool, str | None]:
     cited = {c.article_number for c in payload.citations}
     for item in payload.conditions:
-        if item.status not in ("met", "not_met", "pending"):
+        if item.status not in ("met", "not_met", "pending", "exception"):
             continue
         if not item.quote.strip():
             return False, f"condition {item.id or item.text[:40]} with status {item.status} needs a quote"
@@ -266,8 +269,11 @@ _CONDITIONS_RULE = (
     "- conditions: მუხლიდან ამოიღე ყველა პირობა, გამონაკლისი ან დებულების ნაწილი, რომელიც გადაწყვეტს საკითხს; "
     "თითოეულს მიენიჭოს status: met (ტექსტი/ფაქტი ემთხვევა), not_met (აშკარად საპირისპიროა), unknown (სიტუაციაში/მტკიცებაში არ წერია და არ უნდა გამოიცნო), "
     "pending (თვით მუხლი აწესებს, რომ დებულება ძალაში შედის ან მოქმედებს მხოლოდ მომავალი მოვლენის ან გარდამავალი პირობის შესრულების შემდეგ, რომელიც ჯერ არ დამდგარა; "
-    "ეს არ არის not_met, რადგან მტკიცება არ არის მცდარი, არამედ მხოლოდ პირობითია). "
-    "met, not_met და pending-ს სჭირდება quote (ზუსტად მუხლიდან) და article_number.\n"
+    "ეს არ არის not_met, რადგან მტკიცება არ არის მცდარი, არამედ მხოლოდ პირობითია), "
+    "exception (მხოლოდ მტკიცების შემოწმებისას: მუხლი ადგენს გამონაკლისს ან დამატებით პირობას, რომელსაც მტკიცება არ ახსენებს, "
+    "მაგ. მტკიცება ამბობს „მხოლოდ X-ით“, მუხლი კი გამონაკლისს უშვებს, ან მოქმედება ხდება მხოლოდ ვინმეს მოთხოვნით; "
+    "მტკიცება ზოგადად მართალია, მაგრამ არა ყოველთვის, ამიტომ ეს არ არის not_met). "
+    "met, not_met, pending და exception-ს სჭირდება quote (ზუსტად მუხლიდან) და article_number; text ცარიელი არ უნდა იყოს.\n"
 )
 _QUOTE_RULES = (
     "- quote შედგებოდეს მინიმუმ 4 სიტყვისგან (გარდა იმ შემთხვევისა, როცა მუხლის მთელი წინადადება უფრო მოკლეა) და მთლიანად ამართლებდეს დასკვნას; რიცხვები (საათი, წელი, ვადა) გამოიყენე მხოლოდ მუხლიდან ან მომხმარებლის ტექსტიდან, "
@@ -291,7 +297,7 @@ CLAIM_PROMPT = """შენ ხარ საქართველოს კო�
 verdict:
 - supported: მუხლი პირდაპირ ადასტურებს მტკიცების ყველა დეტალს.
 - contradicted: მუხლი ეწინააღმდეგება მტკიცებას (არასწორია რიცხვი, ვადა, ორგანო ან სუბიექტი, ან დებულება საერთოდ საპირისპიროა).
-- conditional: მტკიცება მხოლოდ გარკვეული პირობის შესრულების შემდეგ ან გარდამავალი დებულებით ხდება მართალი, ამჟამად კი არ მოქმედებს; ახსენი რა პირობაა.
+- conditional: მტკიცება მხოლოდ გარკვეული პირობის შესრულების შემდეგ ან გარდამავალი დებულებით ხდება მართალი, ამჟამად კი არ მოქმედებს, ან მტკიცება მართალია მხოლოდ იმ გამონაკლისით ან დამატებითი პირობით, რომელსაც მუხლი ადგენს, მტკიცება კი მას არ ახსენებს; ახსენი რა პირობაა.
 - not_addressed: მოწოდებულ მუხლებში ამ საკითხზე არაფერი წერია (ან კონსტიტუცია დეტალს მხოლოდ კანონს უტოვებს). არ გამოიცნო; citations შეიძლება ცარიელი იყოს.
 
 წესები:
