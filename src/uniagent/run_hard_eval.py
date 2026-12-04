@@ -4,8 +4,10 @@ Run: python -m uniagent.run_hard_eval [--heldout | --questions] [--route]
   --heldout    the frozen held-out sets  -> eval/heldout_results.jsonl, eval/heldout_report.md
   --questions  the 52 plain questions through the current agent -> eval/questions_results.jsonl, eval/questions_report.md
   --route      let the router pick the mode (and score its accuracy) instead of forcing the right mode.
+  --tag NAME   write to eval/runs/<set>_NAME_* instead of overwriting the main files (variance runs, experiments).
 Default: dev hard sets -> eval/hard_results.jsonl and eval/hard_report.md. Metrics are computed in code, no LLM judge.
-A safety-fallback refusal never counts as a correct refusal.
+A safety-fallback refusal never counts as a correct refusal. Results are saved after every item; the run settings are
+written to <results>.meta.json and the report header; a failed item is recorded as ERROR, and 3 in a row stop the run.
 """
 
 from __future__ import annotations
@@ -97,45 +99,72 @@ QUESTION_SETS = [
 ]
 
 
-def main(argv: list[str] | None = None) -> None:
-    argv = argv if argv is not None else sys.argv[1:]
-    route = "--route" in argv
-    heldout = "--heldout" in argv
-    questions = "--questions" in argv
-    prefix = "heldout" if heldout else "questions" if questions else "hard"
-    sets = HELDOUT_SETS if heldout else QUESTION_SETS if questions else SETS
-    results, out_rows = {}, []
-    for label, fname, mode, text_key, scorer in sets:
-        rows = []
-        for row in _load(fname):
-            st = agent.run(row[text_key] if text_key in row else row["situation"], None if route else mode)
-            r = scorer(row, st)
-            r.update(id=row["id"], mode_used=st["mode"], expected_mode=mode, verified=st["verified"],
-                     retries=sum(1 for s in st["trace"] if s["node"] == "generate") - 1,
-                     fell_back=_fell_back(st),
-                     verify_errors=[s["error"] for s in st["trace"] if s["node"] == "verify" and not s.get("ok")],
-                     answer=st["payload"]["answer"] or st["payload"]["refusal_reason"])
-            rows.append(r)
-            out_rows.append({"set": label, **r})
-            print(f"{r['id']}: {'OK ' if r['correct'] else 'MISS'} got={r['got']} expected={r['expected']}"
-                  f"{' missing=' + str(r['missing']) if r.get('missing') else ''}", flush=True)
-        results[label] = rows
+MAX_CONSECUTIVE_ERRORS = 3
 
-    (EVAL / f"{prefix}_results.jsonl").write_text(
-        "\n".join(json.dumps(r, ensure_ascii=False) for r in out_rows) + "\n", encoding="utf-8")
 
-    title = "Held-out-set" if heldout else "Plain-question (current agent)" if questions else "Hard-set"
-    md = [f"# {title} results", "", f"Mode selection: {'router' if route else 'forced (correct mode given)'}", "",
-          "| Set | Correct | Verified (quotes real) | Citation hits gold | Fell back to refusal |", "|---|---|---|---|---|"]
+def run_meta(route: bool) -> dict:
+    """Settings that decide the result; written next to every run so a report can be traced to its configuration."""
+    from datetime import datetime
+
+    from uniagent import answer
+    from uniagent.retrieve import chunking_mode
+
+    return {"prompt_version": agent.PROMPT_VERSION, "thinking": agent.THINKING_LEVEL, "chunking": chunking_mode(),
+            "model": agent.DEFAULT_MODEL, "cache": "on" if agent.USE_CACHE else "off (fresh model calls)",
+            "min_interval_s": answer.MIN_SECONDS_BETWEEN_CALLS, "mode_selection": "router" if route else "forced",
+            "date": datetime.now().isoformat(timespec="seconds")}
+
+
+def _expected_and_kind(row: dict) -> tuple[str, str]:
+    if "verdict" in row:
+        return row["verdict"], row["verdict"]
+    if "label" in row:
+        return row["label"], row["label"]
+    answerable = row.get("answerable", True)
+    return ("ANSWERED" if answerable else "REFUSED"), row.get("type", "answerable" if answerable else "unanswerable")
+
+
+def _score_one(row: dict, mode: str, text: str, route: bool, scorer) -> dict:
+    try:
+        st = agent.run(text, None if route else mode)
+    except Exception as e:  # noqa: BLE001 - one failed item must not lose the whole run
+        expected, kind = _expected_and_kind(row)
+        return {"correct": False, "citation_ok": None, "missing": [], "got": "ERROR", "expected": expected, "kind": kind,
+                "id": row["id"], "text": text, "mode_used": None, "expected_mode": mode, "router_fallback": False,
+                "verified": False, "retries": 0, "fell_back": False, "verify_errors": [],
+                "error": f"{type(e).__name__}: {str(e)[:300]}", "answer": ""}
+    r = scorer(row, st)
+    route_step = next((s for s in st["trace"] if s["node"] == "route"), {})
+    r.update(id=row["id"], text=text, mode_used=st["mode"], expected_mode=mode,
+             router_fallback=str(route_step.get("how", "")).startswith("fallback"), verified=st["verified"],
+             retries=sum(1 for s in st["trace"] if s["node"] == "generate") - 1,
+             fell_back=_fell_back(st),
+             verify_errors=[s["error"] for s in st["trace"] if s["node"] == "verify" and not s.get("ok")],
+             answer=st["payload"]["answer"] or st["payload"]["refusal_reason"])
+    return r
+
+
+def _write_rows(path: Path, rows: list[dict]) -> None:
+    path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+
+
+def _report(title: str, meta: dict, results: dict[str, list[dict]], route: bool, stopped: str | None) -> list[str]:
+    md = [f"# {title} results", "",
+          "Run settings: " + ", ".join(f"{k}={v}" for k, v in meta.items()), ""]
+    if stopped:
+        md += [f"**Run stopped early: {stopped}. The numbers below cover only the items that ran.**", ""]
+    md += ["| Set | Correct | Verified (quotes real) | Citation hits gold | Fell back to refusal | Run errors |",
+           "|---|---|---|---|---|---|"]
     for label, rows in results.items():
         cites = [r["citation_ok"] for r in rows if r["citation_ok"] is not None]
         md.append(f"| {label} | {sum(r['correct'] for r in rows)}/{len(rows)} | {sum(r['verified'] for r in rows)}/{len(rows)}"
-                  f" | {sum(cites)}/{len(cites)} | {sum(r['fell_back'] for r in rows)} |")
-    all_rows_ci = [r for rows in results.values() for r in rows]
-    md += ["", f"Overall: {fmt_rate(sum(r['correct'] for r in all_rows_ci), len(all_rows_ci))}"]
+                  f" | {sum(cites)}/{len(cites)} | {sum(r['fell_back'] for r in rows)} | {sum(r['got'] == 'ERROR' for r in rows)} |")
+    all_rows = [r for rows in results.values() for r in rows]
+    md += ["", f"Overall: {fmt_rate(sum(r['correct'] for r in all_rows), len(all_rows))}"]
     if route:
-        all_rows = [r for rows in results.values() for r in rows]
-        md += ["", f"Router accuracy: {sum(r['mode_used'] == r['expected_mode'] for r in all_rows)}/{len(all_rows)}"]
+        measured = [r for r in all_rows if r["got"] != "ERROR" and not r["router_fallback"]]
+        md += ["", f"Router accuracy: {fmt_rate(sum(r['mode_used'] == r['expected_mode'] for r in measured), len(measured))}"
+               f" (router fallbacks not counted: {sum(r['router_fallback'] for r in all_rows)})"]
     for label, rows in results.items():
         by = defaultdict(lambda: [0, 0])
         for r in rows:
@@ -149,9 +178,52 @@ def main(argv: list[str] | None = None) -> None:
             for r in misses:
                 extra = f", missing {r['missing']}" if r.get("missing") else ""
                 why = f"; verifier said: {r['verify_errors'][-1]}" if r.get("fell_back") and r.get("verify_errors") else ""
-                md.append(f"- **{r['id']}** got {r['got']}, expected {r['expected']}{extra}{why}")
-    (EVAL / f"{prefix}_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    print("\n" + "\n".join(md[:12]))
+                err = f"; error: {r['error']}" if r.get("error") else ""
+                md.append(f"- **{r['id']}** got {r['got']}, expected {r['expected']}{extra}{why}{err}")
+    return md
+
+
+def main(argv: list[str] | None = None) -> None:
+    argv = list(argv if argv is not None else sys.argv[1:])
+    route = "--route" in argv
+    heldout = "--heldout" in argv
+    questions = "--questions" in argv
+    tag = argv[argv.index("--tag") + 1] if "--tag" in argv and argv.index("--tag") + 1 < len(argv) else None
+    prefix = "heldout" if heldout else "questions" if questions else "hard"
+    sets = HELDOUT_SETS if heldout else QUESTION_SETS if questions else SETS
+    out_dir = EVAL / "runs" if tag else EVAL
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"{prefix}_{tag}" if tag else prefix
+    results_path, report_path = out_dir / f"{stem}_results.jsonl", out_dir / f"{stem}_report.md"
+    meta = run_meta(route)
+    title = "Held-out-set" if heldout else "Plain-question (current agent)" if questions else "Hard-set"
+
+    results: dict[str, list[dict]] = {}
+    out_rows: list[dict] = []
+    stopped, streak = None, 0
+    for label, fname, mode, text_key, scorer in sets:
+        rows = results.setdefault(label, [])
+        for row in _load(fname):
+            r = _score_one(row, mode, row[text_key] if text_key in row else row["situation"], route, scorer)
+            rows.append(r)
+            out_rows.append({"set": label, **r})
+            _write_rows(results_path, out_rows)
+            print(f"{r['id']}: {'OK ' if r['correct'] else 'MISS'} got={r['got']} expected={r['expected']}"
+                  f"{' missing=' + str(r['missing']) if r.get('missing') else ''}{' error=' + r['error'] if r.get('error') else ''}",
+                  flush=True)
+            streak = streak + 1 if r["got"] == "ERROR" else 0
+            if streak >= MAX_CONSECUTIVE_ERRORS:
+                stopped = f"{streak} errors in a row (last: {r['error']})"
+                break
+        if stopped:
+            break
+
+    (out_dir / f"{stem}_results.meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    md = _report(title, meta, results, route, stopped)
+    report_path.write_text("\n".join(md) + "\n", encoding="utf-8")
+    print("\n" + "\n".join(md[:14]))
+    if stopped:
+        raise SystemExit(f"stopped early: {stopped}; partial results in {results_path}")
 
 
 if __name__ == "__main__":

@@ -41,7 +41,8 @@ PROMPT_VERSION = "agent-v10"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
-USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"  # UNIAGENT_NO_CACHE=1 forces fresh model calls (variance runs)
+# UNIAGENT_NO_CACHE=1 forces fresh model calls and leaves the cache untouched (variance runs).
+USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"
 
 Mode = Literal["ask", "claim", "situation"]
 MODES: tuple[str, ...] = ("ask", "claim", "situation")
@@ -446,7 +447,7 @@ def route(state: State) -> State:
         mode, how = "ask", f"fallback ({type(e).__name__})"
     if mode not in MODES:
         mode, how = "ask", "fallback (bad mode)"
-    if how == "model":
+    if how == "model" and USE_CACHE:
         path.write_text(json.dumps({"mode": mode}), encoding="utf-8")
     return {"mode": mode, "trace": _t("route", mode=mode, how=how)}
 
@@ -463,7 +464,8 @@ def plan(state: State) -> State:
     try:
         resp = base._generate_with_limits(_client(), model, PLAN_PROMPT.format(text=text), _json_config())
         queries = [q for q in json.loads(_extract_json(resp.text or ""))["queries"] if isinstance(q, str)][:3]
-        path.write_text(json.dumps({"queries": queries}, ensure_ascii=False), encoding="utf-8")
+        if USE_CACHE:
+            path.write_text(json.dumps({"queries": queries}, ensure_ascii=False), encoding="utf-8")
         how = "model"
     except Exception as e:  # noqa: BLE001 - planning is an optimisation, never a failure point
         queries, how = [], f"fallback ({type(e).__name__})"
@@ -534,7 +536,7 @@ def verify_node(state: State) -> State:
         for c in payload.citations:
             c.quote = _norm(c.quote)
             c.paragraph = paragraph_of(c.quote, articles[c.article_number])
-    if ok and not state.get("from_cache"):
+    if ok and USE_CACHE and not state.get("from_cache"):
         model = state.get("model") or DEFAULT_MODEL
         ids = [h["article_number"] for h in state["hits"]]
         _cache_path("gen", state["mode"], model, state["text"], ids).write_text(
