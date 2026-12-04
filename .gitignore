@@ -8,7 +8,8 @@ chroma_db/
 *.db
 .cache/
 .env.*
-.cache_run_*.log
+.cache_*.log
+.tmp_*
 
 # Local working notes (not published)
 docs/

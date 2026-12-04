@@ -5,7 +5,7 @@ judges situations using only the text of the Constitution, and code verifies tha
 verbatim before the user sees it. Built on the course stack (Python, LangGraph, RAG).
 
 ## How it works
-`guard -> route -> plan -> retrieve -> generate -> verify -> (retry | fallback | finish)`
+`guard -> route -> plan -> retrieve -> generate -> verify -> (retry | vote | fallback) -> finish`
 
 - Retrieval: BGE-M3 embeddings, one chunk per article (78), in-memory cosine search.
 - Generation: Gemini (`gemini-3.5-flash-lite`) returns JSON: reasoning, a condition checklist, verdict, answer, citations.
@@ -23,7 +23,7 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
 ## Status (2026-12-04)
 - Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes, interactive console,
   cross-reference expansion and explicit article detection, router evaluation, evaluation sets (dev: 36 claims,
-  17 situations, 18 hard questions; 52 plain questions; held-out: 45 items; fresh frozen set: 40 items), 93 passing tests.
+  17 situations, 18 hard questions; 52 plain questions; held-out: 45 items; fresh frozen set: 40 items), 91 passing tests.
 - Current agent `agent-v11.2` with the adaptive vote (no test-specific hints). Scores as ranges over 3 fresh runs
   (cache off), because the same input can get a different answer on another run:
 
@@ -43,8 +43,11 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
   Noise reports: `eval/variance_*.md`; per-run files: `eval/runs/`.
 - Plain questions through the agent: 52/52 on `agent-v10` (`eval/questions_report.md`; ask mode has not changed
   since). Router: dev 71/71, held-out 44/45.
-- Retrieval: whole articles (78 chunks) stay the default; smaller chunks gave the same recall and accuracy
-  (`eval/chunk_ablation_report.md`).
+- Why retrieval and the verifier: the same model answering from memory cited the right article for 12 of 32 answerable
+  questions and none with a verbatim quote (28 answers contained invented quotes); the agent: 32 of 32
+  (`eval/baseline_report.md`).
+- Retrieval: whole articles (78 chunks) with dense search only. Smaller chunks gave the same recall and accuracy
+  (`eval/chunk_ablation_report.md`); adding keyword search gave no gain on dev and held-out (`eval/hybrid_ablation_report.md`).
 - Known gaps and limitations, with evidence: `eval/GAPS_AUDIT.md`.
 - Not done: 5-minute talk script, Q&A prep sheet.
 - This is a study project and not legal advice.
@@ -65,8 +68,7 @@ Other commands:
 Evaluation settings: `UNIAGENT_NO_CACHE=1` forces fresh model calls (noise runs), `UNIAGENT_MIN_INTERVAL` sets the pause
 between calls (default 6.5 s for the free tier; 0.5 on a paid key), `UNIAGENT_VOTES` sets the vote (1 = off). Without
 `--tag`, a run refuses to replace an official report that was made with different settings.
-`UNIAGENT_RETRIEVAL=hybrid` adds the 2 best keyword (character 4-gram) hits to the embedding top 5. It is off by default:
-it showed no gain on dev and held-out (see `eval/hybrid_ablation_report.md` and the retrieval row in `eval/GAPS_AUDIT.md`).
+Answers are cached in `.cache/agent/` under a hash of the exact prompt, so editing a prompt never serves an old answer.
 Set `UNIAGENT_DEVICE=cpu` to run the embedding model on the CPU when the GPU is busy. Article vectors are cached in `.cache/embeddings/`.
 
 Put `GEMINI_API_KEY=...` in a local `.env` file (it is git-ignored and must never be committed).

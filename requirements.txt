@@ -4,6 +4,7 @@ pydantic>=2
 numpy
 sentence-transformers
 google-genai
+httpx
 langgraph
 langgraph-checkpoint-sqlite
 pytest

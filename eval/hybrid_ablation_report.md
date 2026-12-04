@@ -1,6 +1,6 @@
 # Hybrid retrieval ablation
 
-Dense = BGE-M3 cosine; keyword = character 4-gram TF-IDF; hybrid = reciprocal rank fusion (k = 60); "dense + 2 keyword" = dense top 5 plus the best 2 keyword hits not already in it (what UNIAGENT_RETRIEVAL=hybrid does); "dense + 2 more dense" is the control with the same context size. Main query only (no planned queries), whole articles. No model calls.
+Dense = BGE-M3 cosine; keyword = character 4-gram TF-IDF; hybrid = reciprocal rank fusion (k = 60); "dense + 2 keyword" = dense top 5 plus the best 2 keyword hits not already in it; "dense + 2 more dense" is the control with the same context size. Main query only (no planned queries), whole articles. No model calls.
 
 ## dev + held-out (132 items)
 

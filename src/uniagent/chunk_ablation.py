@@ -19,37 +19,16 @@ Run: python -m uniagent.chunk_ablation   -> eval/chunk_ablation_report.md
 
 from __future__ import annotations
 
-import json
 import re
-from pathlib import Path
 
 import numpy as np
 
+from uniagent import evalsets as E
 from uniagent import retrieve as R
-from uniagent.retrieval_ablation import labelled_items
 from uniagent.stats import fmt_rate
 
-ROOT = Path(__file__).resolve().parents[2]
-EVAL = ROOT / "eval"
 K = 5
 CONFIGS = [(250, 50), (300, 60), (350, 70), (400, 80), (500, 100), (600, 120), (800, 160)]
-
-
-def _jsonl(name: str) -> list[dict]:
-    return [json.loads(x) for x in (EVAL / name).read_text(encoding="utf-8").splitlines() if x.strip()]
-
-
-def heldout_items() -> list[dict]:
-    items = []
-    for r in _jsonl("heldout_claims.jsonl"):
-        if r["gold"]:
-            items.append({"set": "heldout", "id": r["id"], "text": r["claim"], "gold": r["gold"]})
-    for r in _jsonl("heldout_scenarios.jsonl"):
-        items.append({"set": "heldout", "id": r["id"], "text": r["situation"], "gold": r["gold"]})
-    for r in _jsonl("heldout_questions.jsonl"):
-        if r["answerable"] and r["gold"]:
-            items.append({"set": "heldout", "id": r["id"], "text": r["question"], "gold": r["gold"]})
-    return items
 
 
 def _sentences(text: str) -> list[str]:
@@ -122,7 +101,8 @@ def build_variants(arts: list[dict]) -> dict[str, list[dict]]:
 
 
 def main() -> None:
-    items = [dict(i, set="dev") for i in labelled_items()] + heldout_items()
+    items = ([dict(i, set="dev") for i in E.gold_items(E.DEV)]
+             + [dict(i, set="heldout") for i in E.gold_items(E.HELDOUT)])
     arts = R.load_articles()
     text_of = {a["number"]: a["text"] for a in arts}
     enc = R._encoder()
@@ -202,7 +182,7 @@ def main() -> None:
         gain = [items[i]["id"] for i in allix if res["rows"][i]["p_all5"] and not base[i]["p_all5"]]
         lose = [items[i]["id"] for i in allix if base[i]["p_all5"] and not res["rows"][i]["p_all5"]]
         md.append(f"- {name}: gains {len(gain)} {gain}; loses {len(lose)} {lose}")
-    (EVAL / "chunk_ablation_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (E.EVAL / "chunk_ablation_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
 
 

@@ -1,6 +1,6 @@
 """Structure checks for the parsed Constitution.
 
-Expected values come from reading the official PDF text (see docs/02-idea-brainstorm.md):
+Expected values come from reading the official PDF text by hand:
 78 articles, 11 chapters, Article 4 has 5 paragraphs, Article 26 has 4 paragraphs and a title
 that wraps onto a second line, Article 77 has 7 paragraphs.
 """

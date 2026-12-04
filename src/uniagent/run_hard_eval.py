@@ -16,17 +16,13 @@ from __future__ import annotations
 import json
 import sys
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
-from uniagent import agent
+from uniagent import agent, llm
+from uniagent.evalsets import EVAL, item_text
+from uniagent.evalsets import load as _load
 from uniagent.stats import fmt_rate
-
-ROOT = Path(__file__).resolve().parents[2]
-EVAL = ROOT / "eval"
-
-
-def _load(name: str) -> list[dict]:
-    return [json.loads(x) for x in (EVAL / name).read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
 def _cited(p: dict) -> set[int]:
@@ -82,28 +78,27 @@ def score_hard(row: dict, st: dict) -> dict:
 
 
 SETS = [
-    ("claims", "claims.jsonl", "claim", "claim", score_claim),
-    ("situations", "scenarios.jsonl", "situation", "situation", score_situation),
-    ("hard questions", "hard_questions.jsonl", "ask", "question", score_hard),
+    ("claims", "claims.jsonl", "claim", score_claim),
+    ("situations", "scenarios.jsonl", "situation", score_situation),
+    ("hard questions", "hard_questions.jsonl", "ask", score_hard),
 ]
 
 
 HELDOUT_SETS = [
-    ("claims", "heldout_claims.jsonl", "claim", "claim", score_claim),
-    ("situations", "heldout_scenarios.jsonl", "situation", "situation", score_situation),
-    ("hard questions", "heldout_questions.jsonl", "ask", "question", score_hard),
+    ("claims", "heldout_claims.jsonl", "claim", score_claim),
+    ("situations", "heldout_scenarios.jsonl", "situation", score_situation),
+    ("hard questions", "heldout_questions.jsonl", "ask", score_hard),
 ]
 
 # Second frozen set, written only from articles no earlier set used; run once, on the final version.
 FRESH_SETS = [
-    ("claims", "fresh_claims.jsonl", "claim", "claim", score_claim),
-    ("situations", "fresh_scenarios.jsonl", "situation", "situation", score_situation),
-    ("hard questions", "fresh_questions.jsonl", "ask", "question", score_hard),
+    ("claims", "fresh_claims.jsonl", "claim", score_claim),
+    ("situations", "fresh_scenarios.jsonl", "situation", score_situation),
+    ("hard questions", "fresh_questions.jsonl", "ask", score_hard),
 ]
 
-# The 52 plain questions through the current agent (run_eval.py scores the older single-call pipeline).
 QUESTION_SETS = [
-    ("questions", "questions.jsonl", "ask", "question", score_hard),
+    ("questions", "questions.jsonl", "ask", score_hard),
 ]
 
 
@@ -112,15 +107,9 @@ MAX_CONSECUTIVE_ERRORS = 3
 
 def run_meta(route: bool) -> dict:
     """Settings that decide the result; written next to every run so a report can be traced to its configuration."""
-    from datetime import datetime
-
-    from uniagent import answer
-    from uniagent.retrieve import chunking_mode, retrieval_mode
-
-    return {"prompt_version": agent.PROMPT_VERSION, "thinking": agent.THINKING_LEVEL, "chunking": chunking_mode(),
-            "retrieval": retrieval_mode(),
-            "model": agent.DEFAULT_MODEL, "votes": agent.VOTES, "schema": agent.USE_SCHEMA, "cache": "on" if agent.USE_CACHE else "off (fresh model calls)",
-            "min_interval_s": answer.MIN_SECONDS_BETWEEN_CALLS, "mode_selection": "router" if route else "forced",
+    return {"prompt_version": agent.PROMPT_VERSION, "thinking": agent.THINKING_LEVEL, "model": agent.DEFAULT_MODEL,
+            "votes": agent.VOTES, "cache": "on" if agent.USE_CACHE else "off (fresh model calls)",
+            "min_interval_s": llm.MIN_SECONDS_BETWEEN_CALLS, "mode_selection": "router" if route else "forced",
             "date": datetime.now().isoformat(timespec="seconds")}
 
 
@@ -193,7 +182,7 @@ def _report(title: str, meta: dict, results: dict[str, list[dict]], route: bool,
     return md
 
 
-CONFIG_KEYS = ("prompt_version", "thinking", "chunking", "retrieval", "model", "votes", "schema", "mode_selection")
+CONFIG_KEYS = ("prompt_version", "thinking", "model", "votes", "mode_selection")
 
 
 def overwrite_problem(report_path: Path, meta_path: Path, meta: dict) -> str | None:
@@ -231,10 +220,10 @@ def main(argv: list[str] | None = None) -> None:
     results: dict[str, list[dict]] = {}
     out_rows: list[dict] = []
     stopped, streak = None, 0
-    for label, fname, mode, text_key, scorer in sets:
+    for label, fname, mode, scorer in sets:
         rows = results.setdefault(label, [])
         for row in _load(fname):
-            r = _score_one(row, mode, row[text_key] if text_key in row else row["situation"], route, scorer)
+            r = _score_one(row, mode, item_text(row), route, scorer)
             rows.append(r)
             out_rows.append({"set": label, **r})
             _write_rows(results_path, out_rows)

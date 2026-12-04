@@ -52,18 +52,20 @@ def fake_env(monkeypatch, tmp_path):
     monkeypatch.setattr(agent, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(agent, "retrieve_with_context", lambda text, **kw: [{**h, "via": "search"} for h in HITS])
     monkeypatch.setattr(agent, "load_articles", lambda: list(ARTICLES.values()))
-    monkeypatch.setattr(agent, "_client", lambda: None)
     monkeypatch.setattr(agent, "VOTES", 1)
     calls = []
 
     def install(replies):
         it = iter(replies)
 
-        def fake_generate(client, model, prompt, config=None):
+        def fake_generate(model, prompt, config=None):
             calls.append(prompt)
-            return SimpleNamespace(text=next(it))
+            reply = next(it)
+            if isinstance(reply, Exception):
+                raise reply
+            return SimpleNamespace(text=reply)
 
-        monkeypatch.setattr(agent.base, "_generate_with_limits", fake_generate)
+        monkeypatch.setattr(agent.llm, "generate", fake_generate)
         return calls
 
     return install
@@ -298,9 +300,29 @@ def test_vote_ignores_opinions_that_fail_verification_and_keeps_first_on_a_tie(f
 
 def test_vote_is_skipped_for_ask_mode(fake_env, monkeypatch):
     monkeypatch.setattr(agent, "VOTES", 3)
-    calls = fake_env([PLAN, _reply(answer="48 საათი", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])])
+    calls = fake_env([_reply(answer="48 საათი", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])])
     st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "ask", "trace": []})
-    assert st["verified"] and len(calls) == 2 and not any(s["node"] == "vote" for s in st["trace"])
+    assert st["verified"] and len(calls) == 1 and not any(s["node"] == "vote" for s in st["trace"])
+
+
+def test_failed_extra_opinion_keeps_the_verified_first_answer(fake_env, monkeypatch):
+    monkeypatch.setattr(agent, "VOTES", 3)
+    calls = fake_env([PLAN, _claim("supported"), ConnectionError("getaddrinfo failed"), ConnectionError("getaddrinfo failed")])
+    st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "claim", "trace": []})
+    assert st["verified"] and st["payload"]["verdict"] == "supported" and len(calls) == 4
+
+
+def test_answer_cache_is_keyed_by_the_prompt_so_an_edited_prompt_misses(fake_env, monkeypatch):
+    monkeypatch.setattr(agent, "USE_CACHE", True)
+    good = _reply(answer="48 საათი", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])
+    calls = fake_env([good, good])
+    g = agent.build_graph()
+    g.invoke({"text": "48 საათი", "forced_mode": "ask", "trace": []})
+    st = g.invoke({"text": "48 საათი", "forced_mode": "ask", "trace": []})
+    assert len(calls) == 1 and next(s for s in st["trace"] if s["node"] == "generate")["source"] == "cache"
+    monkeypatch.setattr(agent, "ASK_PROMPT", agent.ASK_PROMPT + "\nახალი წესი.")
+    g.invoke({"text": "48 საათი", "forced_mode": "ask", "trace": []})
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("status", ["pending", "exception"])
@@ -311,12 +333,3 @@ def test_situation_rejects_claim_only_statuses(status):
     assert not ok and "only for claims" in err
     pl.verdict = "conditional"
     assert verify(pl, "claim", ARTICLES)[0]
-
-
-def test_situation_schema_cannot_express_claim_only_statuses():
-    sit, claim = agent.verdict_schema("situation"), agent.verdict_schema("claim")
-    status = lambda s: s["properties"]["conditions"]["items"]["properties"]["status"]["enum"]  # noqa: E731
-    assert "pending" not in status(sit) and "exception" not in status(sit)
-    assert {"pending", "exception"} <= set(status(claim))
-    assert sit["properties"]["verdict"]["anyOf"][0]["enum"] == ["lawful", "unlawful", "unclear"]
-    assert list(sit["properties"])[0] == "reasoning"

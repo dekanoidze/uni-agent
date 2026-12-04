@@ -1,4 +1,4 @@
-"""LangGraph agent: guard -> route -> plan -> retrieve -> generate -> verify -> (retry | fallback | finish).
+"""LangGraph agent: guard -> route -> plan -> retrieve -> generate -> verify -> (retry | vote | fallback) -> finish.
 
 Three modes share one verified pipeline:
   ask        answer a question with cited articles
@@ -24,17 +24,16 @@ from collections import Counter
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 
-from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from uniagent import answer as base
-from uniagent.retrieve import chunking_mode, load_articles, retrieve_with_context
+from uniagent import llm
+from uniagent.retrieve import load_articles, retrieve_with_context
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE_DIR = ROOT / ".cache" / "agent"
 CHECKPOINT_DB = ROOT / ".cache" / "agent_checkpoints.sqlite"
-DEFAULT_MODEL = base.DEFAULT_MODEL
-TOP_K = base.TOP_K
+DEFAULT_MODEL = llm.DEFAULT_MODEL
+TOP_K = 5
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
@@ -44,8 +43,6 @@ THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | L
 MIN_QUOTE_WORDS = 4
 # Opinions per claim/situation verdict (adaptive: the 3rd is asked only when the first two disagree). 1 turns voting off.
 VOTES = int(os.getenv("UNIAGENT_VOTES", "3"))
-# Off by default: with the API-enforced schema the model truncated long Georgian quotes, which then failed verification.
-USE_SCHEMA = os.getenv("UNIAGENT_SCHEMA", "0") == "1"
 # UNIAGENT_NO_CACHE=1 forces fresh model calls and leaves the cache untouched (variance runs).
 USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"
 
@@ -302,6 +299,26 @@ _SAFETY = (
     + _QUOTE_RULES
 )
 
+ASK_PROMPT = """შენ ხარ საქართველოს კონსტიტუციის ასისტენტი. მხოლოდ მოწოდებულ მუხლებზე დაყრდნობით უპასუხე.
+
+წესები:
+- თუ კითხვაზე პასუხი მოწოდებულ მუხლებში არ არის, დააბრუნე refused=true და refusal_reason ქართულად.
+- თუ კითხვა შეიცავს არასწორ ან მცდარ წინაპირობას, მაგრამ მოწოდებულ მუხლებში არის საპირისპირო ფაქტი, refused=false: ჯერ ცხადად გამოიხატე, რომ წინაპირობა არ შეესაბამება კონსტიტუციას, შემდეგ მიუთითე რა წერია მუხლში (არ გამოიყენო refused მხოლოდ იმიტომ, რომ კითხვა „რატომ“-ით დაიწყო).
+- თუ პასუხობ, refused=false. პასუხი დაიწყე პირდაპირი პასუხით (დიახ / არა / კონკრეტული პირი, ვადა, რიცხვი). კითხვის ყველა ნაწილს ცალ-ცალკე მიუპასუხე (მაგ. „ვინ“ და „ვინ შედის შემადგენლობაში“ — ორივე).
+- თუ კითხვა იწყება „შეიძლება თუ არა“ ან ეხება ვინმეს ნების გარეშე ჩარევას, ჯერ მოკლედ მიუპასუხე აკრძალვას (ჩვეულებრივ „არა“), შემდეგ ჩამოთვალე კანონით დაშვებული გამონაკლისები.
+- შემდეგ ჩამოთვალე ყველა შესაბამისი სუბიექტი, პირობა, ვადა და რიცხვი მოწოდებულ მუხლიდან.
+- პასუხი დაწერე საკუთარი სიტყვებით, მარტივი ქართულით. ციტატა არ გადაწერო პასუხში.
+- თუ კონსტიტუცია კითხვას მხოლოდ ზოგადად პასუხობს (მაგ. ადგენს, რომ რაღაც „კანონით განისაზღვრება“), პირდაპირ თქვი, რომ კონსტიტუცია კონკრეტულს არ ჩამოთვლის და ზუსტად რას ადგენს.
+- citations — მინიმუმ ერთი ციტატა ზუსტად ისე, როგორც ტექსტში წერია (არ შეცვალო). ციტატა იყოს მხოლოდ საჭირო წინადადება ან ფრაგმენტი, არა მთელი მუხლი.
+- დააბრუნე მხოლოდ ვალიდური JSON ამ სქემით (არანაირი მარკდაუნი):
+{{"refused": false, "answer": "...", "citations": [{{"article_number": 10, "quote": "..."}}], "refusal_reason": null}}
+{hint}
+კონტექსტი:
+{context}
+
+კითხვა: {text}
+"""
+
 CLAIM_PROMPT = """შენ ხარ საქართველოს კონსტიტუციის ფაქტების შემმოწმებელი. შეაფასე მოცემული მტკიცება მხოლოდ მოწოდებულ მუხლებზე დაყრდნობით.
 
 verdict:
@@ -369,51 +386,11 @@ ROUTER_PROMPT = """დაადგინე მომხმარებლის
 
 
 # --------------------------------------------------------------------------- model access
-def _client():
-    from google import genai
-
-    load_dotenv(base.ENV_PATH)
-    key = os.getenv("GEMINI_API_KEY")
-    if not key or key == "PASTE_YOUR_KEY_HERE":
-        raise RuntimeError("GEMINI_API_KEY missing in .env")
-    return genai.Client(api_key=key)
-
-
-CONDITION_STATUSES = {"claim": ["met", "not_met", "pending", "exception", "unknown"], "situation": ["met", "not_met", "unknown"]}
-
-
-def verdict_schema(mode: str) -> dict:
-    """JSON schema the API enforces for claim/situation answers: allowed verdicts and statuses per mode, reasoning first."""
-    nullable = lambda t: {"anyOf": [t, {"type": "null"}]}  # noqa: E731
-    return {
-        "type": "object",
-        "properties": {
-            "reasoning": {"type": "string"},
-            "refused": {"type": "boolean"},
-            "verdict": nullable({"type": "string", "enum": list(VERDICTS[mode])}),
-            "answer": {"type": "string"},
-            "conditions": {"type": "array", "items": {
-                "type": "object",
-                "properties": {"id": {"type": "string"}, "text": {"type": "string"},
-                               "status": {"type": "string", "enum": CONDITION_STATUSES[mode]},
-                               "article_number": nullable({"type": "integer"}), "quote": {"type": "string"}},
-                "required": ["id", "text", "status", "article_number", "quote"]}},
-            "citations": {"type": "array", "items": {
-                "type": "object",
-                "properties": {"article_number": {"type": "integer"}, "quote": {"type": "string"}},
-                "required": ["article_number", "quote"]}},
-            "refusal_reason": nullable({"type": "string"}),
-        },
-        "required": ["reasoning", "refused", "verdict", "answer", "conditions", "citations", "refusal_reason"],
-    }
-
-
-def _json_config(mode: str | None = None):
+def _json_config():
+    # No API-enforced response schema: with one, the model truncated long Georgian quotes, which then failed verification.
     from google.genai import types
 
     cfg = dict(response_mime_type="application/json", temperature=0)
-    if mode in VERDICTS and USE_SCHEMA:
-        cfg["response_json_schema"] = verdict_schema(mode)
     if THINKING_LEVEL != "DEFAULT":
         cfg["thinking_config"] = types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, THINKING_LEVEL))
     return types.GenerateContentConfig(**cfg)
@@ -436,10 +413,10 @@ def _extract_json(text: str) -> str:
     return m.group(1).strip() if m else text
 
 
-def _cache_path(*parts: object) -> Path:
+def _cache_path(kind: str, model: str, prompt: str) -> Path:
+    """Keyed by the exact prompt (which contains the user text and the articles), so an edited prompt never hits old answers."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    tag = ([] if chunking_mode() == "article" else [f"chunking={chunking_mode()}"]) + (["schema"] if USE_SCHEMA else [])
-    key = hashlib.sha256("\0".join([PROMPT_VERSION, THINKING_LEVEL, *tag, *map(str, parts)]).encode("utf-8")).hexdigest()[:24]
+    key = hashlib.sha256("\0".join([kind, model, THINKING_LEVEL, prompt]).encode("utf-8")).hexdigest()[:24]
     return CACHE_DIR / f"{key}.json"
 
 
@@ -449,8 +426,10 @@ def _context(hits: list[dict]) -> str:
 
 def build_prompt(mode: str, text: str, context: str, retry_hint: str | None) -> str:
     if mode == "ask":
-        # Existing, evaluated Q&A prompt (answer.py); ask mode adds no verdict.
-        return base.build_prompt(text, context, retry_hint) + "\nდამატებითი წესები:\n" + _QUOTE_RULES + "\n" + _ASK_COMPLETENESS
+        hint = (f"\nPrevious attempt failed verification: {retry_hint}. Fix quotes to match the source exactly.\n"
+                if retry_hint else "")
+        return (ASK_PROMPT.format(hint=hint, context=context, text=text)
+                + "\nდამატებითი წესები:\n" + _QUOTE_RULES + "\n" + _ASK_COMPLETENESS)
     template = CLAIM_PROMPT if mode == "claim" else SITUATION_PROMPT
     schema = _SCHEMA_NOTE.format(verdicts="|".join(VERDICTS[mode]))
     prompt = template.format(safety=_SAFETY, schema=schema, context=context, text=text, conditions_rule=_CONDITIONS_RULE)
@@ -484,12 +463,13 @@ def route(state: State) -> State:
     if forced in MODES:
         return {"mode": forced, "trace": _t("route", mode=forced, how="forced by caller")}
     text, model = state["text"], state.get("model") or DEFAULT_MODEL
-    path = _cache_path("route", model, text)
+    prompt = ROUTER_PROMPT.format(text=text)
+    path = _cache_path("route", model, prompt)
     if USE_CACHE and path.exists():
         mode = json.loads(path.read_text(encoding="utf-8"))["mode"]
         return {"mode": mode, "trace": _t("route", mode=mode, how="cache")}
     try:
-        resp = base._generate_with_limits(_client(), model, ROUTER_PROMPT.format(text=text), _router_config())
+        resp = llm.generate(model, prompt, _router_config())
         mode = json.loads(_extract_json(resp.text or ""))["mode"]
         how = "model"
     except Exception as e:  # noqa: BLE001 - routing must never crash the agent
@@ -506,12 +486,13 @@ def plan(state: State) -> State:
     if state["mode"] == "ask":
         return {"queries": [], "trace": _t("plan", queries=[], note="ask mode searches the question directly")}
     text, model = state["text"], state.get("model") or DEFAULT_MODEL
-    path = _cache_path("plan", model, text)
+    prompt = PLAN_PROMPT.format(text=text)
+    path = _cache_path("plan", model, prompt)
     if USE_CACHE and path.exists():
         queries = json.loads(path.read_text(encoding="utf-8"))["queries"]
         return {"queries": queries, "trace": _t("plan", queries=queries, how="cache")}
     try:
-        resp = base._generate_with_limits(_client(), model, PLAN_PROMPT.format(text=text), _json_config())
+        resp = llm.generate(model, prompt, _json_config())
         queries = [q for q in json.loads(_extract_json(resp.text or ""))["queries"] if isinstance(q, str)][:3]
         if USE_CACHE:
             path.write_text(json.dumps({"queries": queries}, ensure_ascii=False), encoding="utf-8")
@@ -529,12 +510,17 @@ def retrieve_node(state: State) -> State:
                                       top_score=round(hits[0]["score"], 3), **({"added": extras} if extras else {}))}
 
 
+def _answer_cache(state: State) -> Path:
+    """Where the verified answer for this text and these articles is cached (retries are stored under the first prompt)."""
+    prompt = build_prompt(state["mode"], state["text"], _context(state["hits"]), None)
+    return _cache_path("gen", state.get("model") or DEFAULT_MODEL, prompt)
+
+
 def generate(state: State) -> State:
     mode, text, hits = state["mode"], state["text"], state["hits"]
     model = state.get("model") or DEFAULT_MODEL
     attempts = state.get("attempts", 0)
-    ids = [h["article_number"] for h in hits]
-    path = _cache_path("gen", mode, model, text, ids)
+    path = _answer_cache(state)
     if attempts == 0 and USE_CACHE and path.exists():
         try:
             payload = Payload.model_validate_json(path.read_text(encoding="utf-8"))
@@ -545,7 +531,7 @@ def generate(state: State) -> State:
     hint = state.get("error") if attempts else None
     prompt = build_prompt(mode, text, _context(hits), hint)
     try:
-        resp = base._generate_with_limits(_client(), model, prompt, _json_config(mode))
+        resp = llm.generate(model, prompt, _json_config())
         payload = Payload.model_validate_json(_extract_json(resp.text or ""))
     except (ValidationError, json.JSONDecodeError) as e:
         payload = Payload(refused=True, refusal_reason="model returned invalid JSON")
@@ -592,10 +578,7 @@ def verify_node(state: State) -> State:
         return {"verified": False, "error": state["gen_error"], "trace": _t("verify", ok=False, error=state["gen_error"])}
     ok, err, snapped = _check(payload, state["mode"], state["text"], articles)
     if ok and USE_CACHE and not state.get("from_cache"):
-        model = state.get("model") or DEFAULT_MODEL
-        ids = [h["article_number"] for h in state["hits"]]
-        _cache_path("gen", state["mode"], model, state["text"], ids).write_text(
-            payload.model_dump_json(indent=2), encoding="utf-8")
+        _answer_cache(state).write_text(payload.model_dump_json(indent=2), encoding="utf-8")
     return {"payload": payload.model_dump(), "verified": ok, "error": err,
             "trace": _t("verify", ok=ok, error=err, **({"snapped": snapped} if snapped else {}))}
 
@@ -603,13 +586,14 @@ def verify_node(state: State) -> State:
 def _opinion(state: State, i: int, articles: dict[int, dict]) -> Payload | None:
     """One extra, independently generated answer on the same articles; None if it fails the code checks."""
     mode, text, model = state["mode"], state["text"], state.get("model") or DEFAULT_MODEL
-    path = _cache_path("vote", i, mode, model, text, [h["article_number"] for h in state["hits"]])
+    prompt = build_prompt(mode, text, _context(state["hits"]), None)
+    path = _cache_path(f"vote{i}", model, prompt)
     if USE_CACHE and path.exists():
         return Payload.model_validate_json(path.read_text(encoding="utf-8"))
     try:
-        resp = base._generate_with_limits(_client(), model, build_prompt(mode, text, _context(state["hits"]), None), _json_config(mode))
+        resp = llm.generate(model, prompt, _json_config())
         payload = Payload.model_validate_json(_extract_json(resp.text or ""))
-    except (ValidationError, json.JSONDecodeError):
+    except Exception:  # noqa: BLE001 - an extra opinion is optional; an API failure must not discard the verified answer
         return None
     if payload.refused or not _check(payload, mode, text, articles)[0]:
         return None

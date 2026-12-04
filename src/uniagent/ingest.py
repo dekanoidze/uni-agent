@@ -3,7 +3,7 @@
 Run:  python -m uniagent.ingest
 Output: data/processed/articles.json
 
-Design notes (see docs/02-idea-brainstorm.md, "Corpus check"):
+Design notes:
 - One record per article (მუხლი), with numbered paragraphs kept separately so answers can
   cite "Article 26, paragraph 3".
 - Noise removed: page footers, "-- N of M --" markers, repeated amendment footer lines,

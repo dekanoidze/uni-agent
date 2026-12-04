@@ -61,12 +61,12 @@ def test_hard_eval_records_errors_keeps_partial_results_and_writes_settings(tmp_
     monkeypatch.setattr(rhe.agent, "run", flaky)
     monkeypatch.setattr(rhe, "EVAL", tmp_path)
     monkeypatch.setattr(rhe, "_load", lambda name: [{"id": f"c{i}", "claim": "x", "verdict": "supported", "gold": [1]} for i in range(2)])
-    monkeypatch.setattr(rhe, "SETS", [("claims", "claims.jsonl", "claim", "claim", rhe.score_claim)])
+    monkeypatch.setattr(rhe, "SETS", [("claims", "claims.jsonl", "claim", rhe.score_claim)])
     rhe.main(["--tag", "t1"])
     rows = [json.loads(l) for l in (tmp_path / "runs" / "hard_t1_results.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [r["got"] for r in rows] == ["ERROR", "supported"] and rows[0]["text"] == "x"
     meta = json.loads((tmp_path / "runs" / "hard_t1_results.meta.json").read_text(encoding="utf-8"))
-    assert meta["prompt_version"] == rhe.agent.PROMPT_VERSION and "chunking" in meta
+    assert meta["prompt_version"] == rhe.agent.PROMPT_VERSION and meta["votes"] == rhe.agent.VOTES
     report = (tmp_path / "runs" / "hard_t1_report.md").read_text(encoding="utf-8")
     assert "Run settings: prompt_version=" in report and "error: RuntimeError" in report
 
@@ -78,7 +78,7 @@ def test_hard_eval_stops_after_three_errors_in_a_row(tmp_path, monkeypatch):
     monkeypatch.setattr(rhe.agent, "run", broken)
     monkeypatch.setattr(rhe, "EVAL", tmp_path)
     monkeypatch.setattr(rhe, "_load", lambda name: [{"id": f"c{i}", "claim": "x", "verdict": "supported", "gold": [1]} for i in range(10)])
-    monkeypatch.setattr(rhe, "SETS", [("claims", "claims.jsonl", "claim", "claim", rhe.score_claim)])
+    monkeypatch.setattr(rhe, "SETS", [("claims", "claims.jsonl", "claim", rhe.score_claim)])
     with pytest.raises(SystemExit):
         rhe.main([])
     rows = (tmp_path / "hard_results.jsonl").read_text(encoding="utf-8").splitlines()

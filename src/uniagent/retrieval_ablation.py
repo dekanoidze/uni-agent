@@ -8,35 +8,10 @@ Run: python -m uniagent.retrieval_ablation   -> eval/retrieval_ablation_report.m
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import numpy as np
 
+from uniagent import evalsets as E
 from uniagent import retrieve as R
-
-ROOT = Path(__file__).resolve().parents[2]
-EVAL = ROOT / "eval"
-
-
-def _load(name: str) -> list[dict]:
-    return [json.loads(x) for x in (EVAL / name).read_text(encoding="utf-8").splitlines() if x.strip()]
-
-
-def labelled_items() -> list[dict]:
-    items = []
-    for r in _load("questions.jsonl"):
-        if r["answerable"]:
-            items.append({"set": "questions", "id": r["id"], "text": r["question"], "gold": r["gold"]})
-    for r in _load("hard_questions.jsonl"):
-        if r["answerable"] and r["gold"]:
-            items.append({"set": "hard", "id": r["id"], "text": r["question"], "gold": r["gold"]})
-    for r in _load("claims.jsonl"):
-        if r["gold"]:
-            items.append({"set": "claims", "id": r["id"], "text": r["claim"], "gold": r["gold"]})
-    for r in _load("scenarios.jsonl"):
-        items.append({"set": "situations", "id": r["id"], "text": r["situation"], "gold": r["gold"]})
-    return items
 
 
 def _ranks(items: list[dict], with_chapter: bool) -> list[list[int]]:
@@ -68,7 +43,7 @@ def _metrics(ranks: list[list[int]]) -> dict:
 
 
 def main() -> None:
-    items = labelled_items()
+    items = E.gold_items(E.DEV)
     base = _ranks(items, with_chapter=False)
     chap = _ranks(items, with_chapter=True)
     md = ["# Retrieval ablation (offline)", "", f"Items with a gold article: {len(items)} "
@@ -101,7 +76,7 @@ def main() -> None:
     md.append(f"| plain top 5 | {plain_all}/{n} | {plain_any}/{n} |")
     md.append(f"| with context helpers | {ctx_all}/{n} | {ctx_any}/{n} |")
     md += ["", "Newly complete thanks to the helpers:"] + ([f"- {g}" for g in gains] or ["- none on these items"])
-    (EVAL / "retrieval_ablation_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (E.EVAL / "retrieval_ablation_report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
 
 

@@ -12,32 +12,20 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
-from pathlib import Path
 
 from uniagent import agent
+from uniagent.evalsets import EVAL, item_text, load
 from uniagent.stats import fmt_rate
 
-ROOT = Path(__file__).resolve().parents[2]
-EVAL = ROOT / "eval"
-
-DEV = [("claims.jsonl", "claim", "claim"), ("scenarios.jsonl", "situation", "situation"),
-       ("hard_questions.jsonl", "ask", "question")]
-HELDOUT = [("heldout_claims.jsonl", "claim", "claim"), ("heldout_scenarios.jsonl", "situation", "situation"),
-           ("heldout_questions.jsonl", "ask", "question")]
+DEV = [("claims.jsonl", "claim"), ("scenarios.jsonl", "situation"), ("hard_questions.jsonl", "ask")]
+HELDOUT = [("heldout_claims.jsonl", "claim"), ("heldout_scenarios.jsonl", "situation"), ("heldout_questions.jsonl", "ask")]
 
 
-def _text(row: dict, key: str) -> str:
-    return row[key] if key in row else row["situation"]
-
-
-def evaluate(sets: list[tuple[str, str, str]]) -> list[dict]:
+def evaluate(sets: list[tuple[str, str]]) -> list[dict]:
     rows = []
-    for fname, expected, key in sets:
-        for line in (EVAL / fname).read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            text = _text(row, key)
+    for fname, expected in sets:
+        for row in load(fname):
+            text = item_text(row)
             out = agent.route({"text": text, "forced_mode": None})
             info = out["trace"][0]
             rows.append({"id": row["id"], "text": text, "expected": expected, "got": out["mode"],

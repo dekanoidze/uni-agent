@@ -13,7 +13,6 @@ questions? (AUROC; 0.5 = no signal, 1.0 = perfect)
 from __future__ import annotations
 
 import hashlib
-import json
 import sys
 import time
 from dataclasses import dataclass
@@ -22,9 +21,9 @@ from pathlib import Path
 import numpy as np
 
 from uniagent import ingest
+from uniagent.evalsets import load
 
 ROOT = Path(__file__).resolve().parents[2]
-QUESTIONS = ROOT / "eval" / "questions.jsonl"
 REPORT = ROOT / "eval" / "retrieval_report.md"
 CACHE = ROOT / ".cache" / "embeddings"
 
@@ -49,10 +48,6 @@ MODELS = {
         query_prefix=f"Instruct: {E5_TASK}\nQuery: ",
     ),
 }
-
-
-def load_questions() -> list[dict]:
-    return [json.loads(l) for l in QUESTIONS.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 def build_chunks(articles: list[dict], granularity: str) -> list[dict]:
@@ -151,7 +146,7 @@ def main(model_keys: list[str] | None = None) -> None:
 
     keys = model_keys or list(MODELS)
     articles = ingest.build()["articles"]
-    questions = load_questions()
+    questions = load("questions.jsonl")
     results = []
     for key in keys:
         spec = MODELS[key]
