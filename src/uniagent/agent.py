@@ -38,7 +38,7 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v11.2"
+PROMPT_VERSION = "agent-v11.3"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
@@ -377,10 +377,41 @@ def _client():
     return genai.Client(api_key=key)
 
 
-def _json_config():
+CONDITION_STATUSES = {"claim": ["met", "not_met", "pending", "exception", "unknown"], "situation": ["met", "not_met", "unknown"]}
+
+
+def verdict_schema(mode: str) -> dict:
+    """JSON schema the API enforces for claim/situation answers: allowed verdicts and statuses per mode, reasoning first."""
+    nullable = lambda t: {"anyOf": [t, {"type": "null"}]}  # noqa: E731
+    return {
+        "type": "object",
+        "properties": {
+            "reasoning": {"type": "string"},
+            "refused": {"type": "boolean"},
+            "verdict": nullable({"type": "string", "enum": list(VERDICTS[mode])}),
+            "answer": {"type": "string"},
+            "conditions": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"id": {"type": "string"}, "text": {"type": "string"},
+                               "status": {"type": "string", "enum": CONDITION_STATUSES[mode]},
+                               "article_number": nullable({"type": "integer"}), "quote": {"type": "string"}},
+                "required": ["id", "text", "status", "article_number", "quote"]}},
+            "citations": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"article_number": {"type": "integer"}, "quote": {"type": "string"}},
+                "required": ["article_number", "quote"]}},
+            "refusal_reason": nullable({"type": "string"}),
+        },
+        "required": ["reasoning", "refused", "verdict", "answer", "conditions", "citations", "refusal_reason"],
+    }
+
+
+def _json_config(mode: str | None = None):
     from google.genai import types
 
     cfg = dict(response_mime_type="application/json", temperature=0)
+    if mode in VERDICTS:
+        cfg["response_json_schema"] = verdict_schema(mode)
     if THINKING_LEVEL != "DEFAULT":
         cfg["thinking_config"] = types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, THINKING_LEVEL))
     return types.GenerateContentConfig(**cfg)
@@ -512,7 +543,7 @@ def generate(state: State) -> State:
     hint = state.get("error") if attempts else None
     prompt = build_prompt(mode, text, _context(hits), hint)
     try:
-        resp = base._generate_with_limits(_client(), model, prompt, _json_config())
+        resp = base._generate_with_limits(_client(), model, prompt, _json_config(mode))
         payload = Payload.model_validate_json(_extract_json(resp.text or ""))
     except (ValidationError, json.JSONDecodeError) as e:
         payload = Payload(refused=True, refusal_reason="model returned invalid JSON")
@@ -574,7 +605,7 @@ def _opinion(state: State, i: int, articles: dict[int, dict]) -> Payload | None:
     if USE_CACHE and path.exists():
         return Payload.model_validate_json(path.read_text(encoding="utf-8"))
     try:
-        resp = base._generate_with_limits(_client(), model, build_prompt(mode, text, _context(state["hits"]), None), _json_config())
+        resp = base._generate_with_limits(_client(), model, build_prompt(mode, text, _context(state["hits"]), None), _json_config(mode))
         payload = Payload.model_validate_json(_extract_json(resp.text or ""))
     except (ValidationError, json.JSONDecodeError):
         return None

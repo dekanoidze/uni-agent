@@ -311,3 +311,12 @@ def test_situation_rejects_claim_only_statuses(status):
     assert not ok and "only for claims" in err
     pl.verdict = "conditional"
     assert verify(pl, "claim", ARTICLES)[0]
+
+
+def test_situation_schema_cannot_express_claim_only_statuses():
+    sit, claim = agent.verdict_schema("situation"), agent.verdict_schema("claim")
+    status = lambda s: s["properties"]["conditions"]["items"]["properties"]["status"]["enum"]  # noqa: E731
+    assert "pending" not in status(sit) and "exception" not in status(sit)
+    assert {"pending", "exception"} <= set(status(claim))
+    assert sit["properties"]["verdict"]["anyOf"][0]["enum"] == ["lawful", "unlawful", "unclear"]
+    assert list(sit["properties"])[0] == "reasoning"
