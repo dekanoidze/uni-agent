@@ -53,6 +53,7 @@ def fake_env(monkeypatch, tmp_path):
     monkeypatch.setattr(agent, "retrieve_with_context", lambda text, **kw: [{**h, "via": "search"} for h in HITS])
     monkeypatch.setattr(agent, "load_articles", lambda: list(ARTICLES.values()))
     monkeypatch.setattr(agent, "_client", lambda: None)
+    monkeypatch.setattr(agent, "VOTES", 1)
     calls = []
 
     def install(replies):
@@ -265,3 +266,38 @@ def test_exception_condition_needs_a_quote():
     pl = _p(answer="x", conditions=[{"id": "c1", "text": "t", "status": "exception", "article_number": 13, "quote": ""}])
     ok, err = agent._verify_conditions(pl, ARTICLES)
     assert not ok and "needs a quote" in err
+
+
+def _claim(verdict, quote=None):
+    return _reply(verdict=verdict, answer="x", citations=[{"article_number": 13, "quote": quote or GOOD_QUOTE}])
+
+
+def test_vote_stops_after_two_agreeing_opinions(fake_env, monkeypatch):
+    monkeypatch.setattr(agent, "VOTES", 3)
+    calls = fake_env([PLAN, _claim("supported"), _claim("supported")])
+    st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "claim", "trace": []})
+    assert st["payload"]["verdict"] == "supported" and len(calls) == 3
+    assert next(s for s in st["trace"] if s["node"] == "vote")["verdicts"] == ["supported", "supported"]
+
+
+def test_vote_majority_overrides_a_lone_first_answer(fake_env, monkeypatch):
+    monkeypatch.setattr(agent, "VOTES", 3)
+    calls = fake_env([PLAN, _claim("conditional"), _claim("supported"), _claim("supported")])
+    st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "claim", "trace": []})
+    step = next(s for s in st["trace"] if s["node"] == "vote")
+    assert st["payload"]["verdict"] == "supported" and step["changed"] and len(calls) == 4
+
+
+def test_vote_ignores_opinions_that_fail_verification_and_keeps_first_on_a_tie(fake_env, monkeypatch):
+    monkeypatch.setattr(agent, "VOTES", 3)
+    fake_env([PLAN, _claim("conditional"), _claim("supported"), _claim("contradicted", quote="გამოგონილი ციტატა აქ არის")])
+    st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "claim", "trace": []})
+    step = next(s for s in st["trace"] if s["node"] == "vote")
+    assert step["verdicts"] == ["conditional", "supported"] and st["payload"]["verdict"] == "conditional"
+
+
+def test_vote_is_skipped_for_ask_mode(fake_env, monkeypatch):
+    monkeypatch.setattr(agent, "VOTES", 3)
+    calls = fake_env([PLAN, _reply(answer="48 საათი", citations=[{"article_number": 13, "quote": GOOD_QUOTE}])])
+    st = agent.build_graph().invoke({"text": "48 საათი", "forced_mode": "ask", "trace": []})
+    assert st["verified"] and len(calls) == 2 and not any(s["node"] == "vote" for s in st["trace"])

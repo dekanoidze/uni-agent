@@ -118,7 +118,7 @@ def run_meta(route: bool) -> dict:
     from uniagent.retrieve import chunking_mode
 
     return {"prompt_version": agent.PROMPT_VERSION, "thinking": agent.THINKING_LEVEL, "chunking": chunking_mode(),
-            "model": agent.DEFAULT_MODEL, "cache": "on" if agent.USE_CACHE else "off (fresh model calls)",
+            "model": agent.DEFAULT_MODEL, "votes": agent.VOTES, "cache": "on" if agent.USE_CACHE else "off (fresh model calls)",
             "min_interval_s": answer.MIN_SECONDS_BETWEEN_CALLS, "mode_selection": "router" if route else "forced",
             "date": datetime.now().isoformat(timespec="seconds")}
 
@@ -148,6 +148,7 @@ def _score_one(row: dict, mode: str, text: str, route: bool, scorer) -> dict:
              retries=sum(1 for s in st["trace"] if s["node"] == "generate") - 1,
              fell_back=_fell_back(st),
              verify_errors=[s["error"] for s in st["trace"] if s["node"] == "verify" and not s.get("ok")],
+             votes=next((s["verdicts"] for s in st["trace"] if s["node"] == "vote" and "verdicts" in s), None),
              answer=st["payload"]["answer"] or st["payload"]["refusal_reason"])
     return r
 

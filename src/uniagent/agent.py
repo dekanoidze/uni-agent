@@ -20,6 +20,7 @@ import re
 import sqlite3
 import sys
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 
@@ -41,6 +42,8 @@ PROMPT_VERSION = "agent-v11.1"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
+# Opinions per claim/situation verdict (adaptive: the 3rd is asked only when the first two disagree). 1 turns voting off.
+VOTES = int(os.getenv("UNIAGENT_VOTES", "3"))
 # UNIAGENT_NO_CACHE=1 forces fresh model calls and leaves the cache untouched (variance runs).
 USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"
 
@@ -515,12 +518,9 @@ def generate(state: State) -> State:
             "trace": _t("generate", attempt=attempts + 1, source="model")}
 
 
-def verify_node(state: State) -> State:
-    articles = {a["number"]: a for a in load_articles()}
-    payload = Payload.model_validate(state["payload"])
-    if state.get("gen_error"):  # a refusal produced by a crash is not a real refusal
-        return {"verified": False, "error": state["gen_error"], "trace": _t("verify", ok=False, error=state["gen_error"])}
-    computed = verdict_from_conditions(state["mode"], payload.conditions)
+def _check(payload: Payload, mode: str, text: str, articles: dict[int, dict]) -> tuple[bool, str | None, list[dict]]:
+    """Compute the verdict, snap near-miss quotes and run the code checks; edits payload in place."""
+    computed = verdict_from_conditions(mode, payload.conditions)
     if computed is not None:
         payload.verdict = computed
     snapped = []
@@ -539,11 +539,20 @@ def verify_node(state: State) -> State:
                 snapped.append({"article": item.article_number, "condition": item.id,
                                 "before": _norm(item.quote)[:80], "after": fixed[:80]})
                 item.quote = fixed
-    ok, err = verify(payload, state["mode"], articles, state["text"])
+    ok, err = verify(payload, mode, articles, text)
     if ok:
         for c in payload.citations:
             c.quote = _norm(c.quote)
             c.paragraph = paragraph_of(c.quote, articles[c.article_number])
+    return ok, err, snapped
+
+
+def verify_node(state: State) -> State:
+    articles = {a["number"]: a for a in load_articles()}
+    payload = Payload.model_validate(state["payload"])
+    if state.get("gen_error"):  # a refusal produced by a crash is not a real refusal
+        return {"verified": False, "error": state["gen_error"], "trace": _t("verify", ok=False, error=state["gen_error"])}
+    ok, err, snapped = _check(payload, state["mode"], state["text"], articles)
     if ok and USE_CACHE and not state.get("from_cache"):
         model = state.get("model") or DEFAULT_MODEL
         ids = [h["article_number"] for h in state["hits"]]
@@ -553,9 +562,48 @@ def verify_node(state: State) -> State:
             "trace": _t("verify", ok=ok, error=err, **({"snapped": snapped} if snapped else {}))}
 
 
+def _opinion(state: State, i: int, articles: dict[int, dict]) -> Payload | None:
+    """One extra, independently generated answer on the same articles; None if it fails the code checks."""
+    mode, text, model = state["mode"], state["text"], state.get("model") or DEFAULT_MODEL
+    path = _cache_path("vote", i, mode, model, text, [h["article_number"] for h in state["hits"]])
+    if USE_CACHE and path.exists():
+        return Payload.model_validate_json(path.read_text(encoding="utf-8"))
+    try:
+        resp = base._generate_with_limits(_client(), model, build_prompt(mode, text, _context(state["hits"]), None), _json_config())
+        payload = Payload.model_validate_json(_extract_json(resp.text or ""))
+    except (ValidationError, json.JSONDecodeError):
+        return None
+    if payload.refused or not _check(payload, mode, text, articles)[0]:
+        return None
+    if USE_CACHE:
+        path.write_text(payload.model_dump_json(indent=2), encoding="utf-8")
+    return payload
+
+
+def vote(state: State) -> State:
+    """Adaptive self-consistency for verdicts: a second opinion, and a third only if the first two disagree."""
+    first = Payload.model_validate(state["payload"])
+    if VOTES < 2 or state["mode"] not in ("claim", "situation") or first.refused:
+        return {}
+    articles = {a["number"]: a for a in load_articles()}
+    ballots, need = [first], VOTES // 2 + 1
+    for i in range(1, VOTES):
+        if Counter(p.verdict for p in ballots).most_common(1)[0][1] >= need:
+            break
+        extra = _opinion(state, i, articles)
+        if extra is not None:
+            ballots.append(extra)
+    counts = Counter(p.verdict for p in ballots)
+    top, n = counts.most_common(1)[0]
+    winner = top if n >= need and top != first.verdict else first.verdict
+    chosen = next(p for p in ballots if p.verdict == winner)
+    return {"payload": chosen.model_dump(),
+            "trace": _t("vote", verdicts=[p.verdict for p in ballots], chosen=winner, changed=winner != first.verdict)}
+
+
 def after_verify(state: State) -> str:
     if state["verified"]:
-        return "finish"
+        return "vote"
     return "generate" if state.get("attempts", 0) <= MAX_RETRIES else "fallback"
 
 
@@ -577,7 +625,7 @@ def build_graph(checkpointer=None):
 
     g = StateGraph(State)
     for name, fn in [("guard", guard), ("route", route), ("plan", plan), ("retrieve", retrieve_node), ("generate", generate),
-                     ("verify", verify_node), ("fallback", fallback), ("finish", finish)]:
+                     ("verify", verify_node), ("vote", vote), ("fallback", fallback), ("finish", finish)]:
         g.add_node(name, fn)
     g.add_edge(START, "guard")
     g.add_conditional_edges("guard", after_guard, {"finish": "finish", "route": "route"})
@@ -585,7 +633,8 @@ def build_graph(checkpointer=None):
     g.add_edge("plan", "retrieve")
     g.add_edge("retrieve", "generate")
     g.add_edge("generate", "verify")
-    g.add_conditional_edges("verify", after_verify, {"finish": "finish", "generate": "generate", "fallback": "fallback"})
+    g.add_conditional_edges("verify", after_verify, {"vote": "vote", "generate": "generate", "fallback": "fallback"})
+    g.add_edge("vote", "finish")
     g.add_edge("fallback", "finish")
     g.add_edge("finish", END)
     return g.compile(checkpointer=checkpointer)
