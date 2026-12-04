@@ -41,6 +41,11 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
   contaminated. Held-out **43/45**, identical to v9 (fixed none, broke none); hc01 now "contradicted" (was
   "not_addressed"), hc16 still "not_addressed", both expected "conditional". The rule helps the transitional type only;
   hc16 is a skipped condition, a different failure.
+- **Measured noise of agent-v10** (3 fresh runs each, cache off; `eval/variance_v10_dev.md`, `eval/variance_v10_heldout.md`).
+  Dev 69, 68, 71 of 71 (spread 3 items; mean 69.3). Held-out 43, 43, 42 of 45 (spread 1; mean 42.7). The reported 70/71
+  and 43/45 sit inside these ranges. One dev run reached 71/71 by chance: c22, s08 and h05 flip between runs, so 71/71 is
+  not a stable result. Stable failures: hc01 and hc16 (conditional claims, wrong in every run). Unstable: c22, s08, h05,
+  hc17. Quote a version's score as a range, and treat differences of up to 3 dev items or 1 to 2 held-out items as noise.
 - **Chunking experiments** (`eval/chunk_ablation_report.md`, offline, 132 items). Retrieval recall does not improve with
   smaller chunks: whole articles (78 chunks) 130/132 with all gold articles in the top 5; 500-character sentence windows
   with 100 overlap (226 chunks) 129/132; paragraphs (318) 129/132. What smaller chunks change is the text sent to the model:
