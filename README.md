@@ -48,18 +48,21 @@ is `agent-v11.2` with the vote:
 - Known gaps and limitations, with evidence: `eval/GAPS_AUDIT.md`.
 
 ## Run
-Put `GEMINI_API_KEY=...` in a local `.env` file (git-ignored; never commit it). Then double-click `run.bat`, or:
+Put `GEMINI_API_KEY=...` in a local `.env` file (git-ignored; never commit it). Then double-click `run.bat`: it opens a local page at `http://127.0.0.1:8765` (reachable only from this computer).
+Pick a mode, type the text, and tick "Show step trace" to see each step. The same agent also runs in the console
+(the Windows console font has no Georgian letters, so text there can overlap):
 ```powershell
 $env:PYTHONPATH="src"; $env:PYTHONIOENCODING="utf-8"
-.\.venv\Scripts\python.exe -m uniagent.cli
+.\.venv\Scripts\python.exe -m uniagent.web     # browser page (what run.bat does)
+.\.venv\Scripts\python.exe -m uniagent.cli     # console menu; `t` shows the step trace
 ```
-Pick a mode and type the text; `t` shows the step trace. One-off from the command line:
+One-off from the command line:
 `python -m uniagent.agent "საქართველოს პარლამენტი ორპალატიანია." --mode claim`.
 On the free tier set `UNIAGENT_VOTES=1` (no vote) to stay within the request limit.
 
 ## Reproduce the evaluation
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q                       # 91 tests, no API calls
+.\.venv\Scripts\python.exe -m pytest -q                       # 93 tests, no API calls
 .\.venv\Scripts\python.exe -m uniagent.run_hard_eval [--heldout | --fresh | --questions] [--tag NAME]
 ```
 Scoring is done by code, not by a model. `UNIAGENT_NO_CACHE=1` forces fresh model calls (needed for the noise runs)

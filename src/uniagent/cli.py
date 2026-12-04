@@ -1,6 +1,6 @@
 """Interactive console for the Constitution agent.
 
-Run: python -m uniagent.cli      (or double-click run.bat)
+Run: python -m uniagent.cli      (run.bat opens the browser version, uniagent.web)
 Pick a mode, type your text, read the verified result. Repeat until you choose 0.
 """
 
