@@ -30,7 +30,7 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
     asked about. Cause found by replaying s08, s12, hs02 and hs07: the model used claim-only statuses or marked an
     unasked requirement as unknown, which forced "unclear".
   - v11.3 (dropped): an API-enforced JSON schema made the model truncate long quotes (screen: dev 68, held-out 43 with
-    a new refusal on hc15); without it dev 71, held-out 44. Kept as opt-in only.
+    a new refusal on hc15); without it dev 71, held-out 44. Removed from the code (it is in commit `054a1c7`).
 - Official hard-set score for `agent-v7` (v6 plus a general completeness rule for `ask`: answer every part of a
   multi-part question and list every step the article names; no test-specific hints): **67/71**
   (claims 34/36, situations 16/17, hard questions 17/18). One run.
@@ -85,7 +85,7 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
   (saved as `eval/baselines/window_*.jsonl`; the code was removed after the experiment and is in commit `054a1c7`): dev 68/71 vs 70/71 for whole articles (broke
   c11 and s12, fixed none; the needed text was present in both contexts, so this looks like run-to-run variation, not
   truncation), held-out 43/45, identical to whole articles. Conclusion: less context, same measured accuracy on held-out;
-  not better, so whole articles stay the default. The mode is kept as an option for larger corpora.
+  not better, so whole articles are the only mode.
 - Pattern across both sets: the agent is strong on direct facts, numbers and refusals, and weak at (a) conditions or
   exceptions inside an article and (b) saying "unclear" instead of assuming a missing fact.
 - v4 misses, for history: c30, s02 (wrong sum of hours, now correct), s09 (label confirmed unlawful by the user; now
@@ -138,6 +138,9 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 | ~~Router accuracy not measured~~ (measured) | Dev 71/71, held-out 44/45 after tuning (see above). | Done. |
 | Run-to-run instability | The same input can get a different verdict on another run (temperature 0 does not make the thinking model deterministic). | **Adaptive vote** (`UNIAGENT_VOTES`, default 3): a second opinion on claim and situation verdicts, a third only when the first two disagree; every opinion must pass the verifier. Measured on v11.1: dev 69-71 with the vote vs 67-70 without; held-out 42-44 vs 43-44. It reduces flips; it does not raise accuracy. It cannot fix items the model gets wrong most of the time. |
 | API limits and cost | Free tier: about 10 requests/minute and 500/day. The project now runs on a paid key (4M tokens and 4K requests per minute). | Pacing is an environment setting (`UNIAGENT_MIN_INTERVAL`, default 6.5 s for the free tier); with `UNIAGENT_VOTES=1` the agent still fits the free tier. Pre-run demo questions so they are cached. |
+| ~~A failed extra opinion crashed the run~~ (fixed) | A network or API error in the vote's second or third opinion raised an exception and discarded the already verified first answer. | The opinion is skipped and the first answer is kept (test added). |
+| ~~Network drops were not retried~~ (fixed) | Only rate-limit and 503 errors were retried; one DNS failure stopped a whole eval run. | Network errors and 500/503 are retried with backoff (`src/uniagent/llm.py`, tests added). |
+| ~~Cache keyed by a hand-bumped version label~~ (fixed) | Editing a prompt without changing `PROMPT_VERSION` would have served old cached answers. | The cache key is now a hash of the exact prompt. |
 | Privacy | The user's text is sent to Google's API. Paid-tier terms differ from the free tier (check the current terms before quoting them). | Do not enter real personal cases; mention in the talk. |
 | ~~No "not legal advice" notice~~ (fixed) | The console banner and README say it is a study project, not legal advice. | Done. |
 | Input validation is minimal | By decision: only empty and too-long text are blocked. | None (chosen). |
@@ -152,7 +155,8 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 | Keyword scoring could be brittle | Once in v4 (h16, word "ხელშეუვალ"). Checked on 2026-12-04 across every saved run: the only keyword-based miss is h05 (13 times), and each time the answer really omits the "more than one third of MPs" initiation step. | No change: loosening the scorer would only make it more lenient without evidence. Keep reviewing misses by hand. |
 | ~~Gold list for s12 omits Art. 26~~ (fixed) | Gold is now [26, 71]. | Done. |
 | Easy unanswerables | Many unanswerable questions are clearly off-topic. | Add more near-miss ones. |
-| ~~Stale baseline rows~~ (fixed) | Refreshed with the v5 results. | Done. |
+| ~~Baseline compared with a retired pipeline~~ (fixed) | The memory-only baseline was checked by the old single-call pipeline's verifier and compared with that pipeline. It now uses the agent's verifier and the agent's results (`eval/baseline_report.md`); the numbers did not change. | Done. |
+| ~~A committed report was stale~~ (fixed) | `eval/retrieval_ablation_report.md` predated the s12 gold fix; regenerated. | Done. |
 
 ## 7. Known limitations (not fixed on purpose)
 - **hc16** ("the President convenes the extraordinary session"): the article lets the President do it only at the request
