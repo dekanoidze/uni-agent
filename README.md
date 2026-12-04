@@ -8,29 +8,40 @@ verbatim before the user sees it. Built on the course stack (Python, LangGraph, 
 `guard -> route -> plan -> retrieve -> generate -> verify -> (retry | fallback | finish)`
 
 - Retrieval: BGE-M3 embeddings, one chunk per article (78), in-memory cosine search.
-- Generation: Gemini (free tier) returns JSON: verdict, answer, citations.
-- Verification (no LLM): every cited article must exist and every quote must appear verbatim in it.
+- Generation: Gemini (`gemini-3.5-flash-lite`) returns JSON: reasoning, a condition checklist, verdict, answer, citations.
+  For claims and situations the verdict is computed by code from the checklist (met / not_met / unknown, plus
+  pending / exception for claims).
+- Verification (no LLM): every cited article must exist and every quote must appear verbatim in it; numbers in the
+  answer must come from the cited text or the question; the paragraph number is computed from the quote.
   Failed checks are fed back for up to 2 retries, otherwise the agent refuses.
+- Adaptive vote: claim and situation verdicts get a second opinion, and a third only if the first two disagree
+  (`UNIAGENT_VOTES`, default 3; set 1 to turn it off, e.g. on the free tier).
 - Three modes: `ask`, `claim` (supported / contradicted / conditional / not_addressed),
   `situation` (lawful / unlawful / unclear). The router picks the mode.
 - LangGraph state is checkpointed to SQLite as an audit log (it is not used for resume or memory).
 
-## Status (2026-12-03)
+## Status (2026-12-04)
 - Done: ingest, retrieval evaluation, verified Q&A pipeline, LangGraph agent with three modes, interactive console,
-  cross-reference expansion and explicit article detection, evaluation sets (52 questions, 36 claims, 17 situations,
-  18 hard questions), 55 passing tests.
-- Current agent `agent-v10` (condition checklist with a code-computed verdict and a `pending` status for transitional
-  provisions, quote repair, thinking level medium; no test-specific hints). Hard (dev) set: **70/71** (95% interval
-  0.92 to 1.00); v9 67/71, v7 67/71. The dev set is contaminated (c29 and c30 were used to design the `pending` rule),
-  so do not read it as a generalization score. Scores differ by a few items between runs (v5: 66/71 and 64/71).
-  Misses: `eval/hard_report.md`.
-- Held-out set (frozen before the first run, never tuned on): v7 **41/45**, v9 **43/45**, v10 **43/45** (95% interval
-  0.85 to 0.99). Paired exact test v9 vs v7: p = 0.63, so an improvement is likely but not proven; v10 changed nothing
-  on held-out. Remaining misses are two conditional claims. Report: `eval/heldout_report.md`; saved runs for paired
-  comparison: `eval/baselines/`.
-- Known gaps, with evidence and cheap fixes: `eval/GAPS_AUDIT.md` (verifier limits, small self-labelled eval sets;
-  corpus confirmed latest edition).
-- Not done: 5-minute talk script, Q&A prep sheet, router accuracy run, held-out and cross-article test sets.
+  cross-reference expansion and explicit article detection, router evaluation, evaluation sets (dev: 36 claims,
+  17 situations, 18 hard questions; 52 plain questions; held-out: 45 items; fresh frozen set: 40 items), 93 passing tests.
+- Current agent `agent-v11.2` with the adaptive vote (no test-specific hints). Scores as ranges over 3 fresh runs
+  (cache off), because the same input can get a different answer on another run:
+
+  | Version | Dev (71) | Held-out (45) |
+  |---|---|---|
+  | v10 | 68-71 | 42-43 |
+  | v11.1 + vote | 69-71 | 42-44 |
+  | **v11.2 + vote** | **68-71** | **44-45** |
+
+  Both sets have informed design decisions (see `eval/GAPS_AUDIT.md`), so read them as development numbers. The
+  unbiased number comes from the fresh frozen set (`eval/fresh_*.jsonl`, committed before any run), run once on the
+  final version. Noise reports: `eval/variance_*.md`; per-run files: `eval/runs/`.
+- Plain questions through the agent: 52/52 on `agent-v10` (`eval/questions_report.md`; ask mode has not changed
+  since). Router: dev 71/71, held-out 44/45.
+- Retrieval: whole articles (78 chunks) stay the default; smaller chunks gave the same recall and accuracy
+  (`eval/chunk_ablation_report.md`).
+- Known gaps and limitations, with evidence: `eval/GAPS_AUDIT.md`.
+- Not done: run of the fresh frozen set, 5-minute talk script, Q&A prep sheet.
 - This is a study project and not legal advice.
 
 ## Run
@@ -44,8 +55,11 @@ Other commands:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m uniagent.agent "საქართველოს პარლამენტი ორპალატიანია." --mode claim
-.\.venv\Scripts\python.exe -m uniagent.run_hard_eval
+.\.venv\Scripts\python.exe -m uniagent.run_hard_eval [--heldout | --questions | --fresh] [--tag NAME]
 ```
+Evaluation settings: `UNIAGENT_NO_CACHE=1` forces fresh model calls (noise runs), `UNIAGENT_MIN_INTERVAL` sets the pause
+between calls (default 6.5 s for the free tier; 0.5 on a paid key), `UNIAGENT_VOTES` sets the vote (1 = off). Without
+`--tag`, a run refuses to replace an official report that was made with different settings.
 Set `UNIAGENT_DEVICE=cpu` to run the embedding model on the CPU when the GPU is busy. Article vectors are cached in `.cache/embeddings/`.
 
 Put `GEMINI_API_KEY=...` in a local `.env` file (it is git-ignored and must never be committed).

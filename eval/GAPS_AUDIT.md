@@ -1,8 +1,25 @@
-# Gaps audit (2026-12-03)
+# Gaps audit (2026-12-04)
 
 Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a number from this repo.
 
 ## Where we stand
+- **Final agent: `agent-v11.2` with the adaptive vote** (3 fresh runs each, cache off; `eval/variance_v112_dev.md`,
+  `eval/variance_v112_heldout.md`). Dev **68-71/71**, held-out **44-45/45**. No item was wrong in every run. Every
+  situation was correct in all 6 runs. Items that still flip: c24, c28, h05 (dev) and hc16 (held-out, correct once).
+  Caveat: hc01, hc16, hs02, hs07 (held-out) and c01, c28, s08, s12 (dev) informed the v11.x rules, so neither set is a
+  clean generalization test any more. The unbiased number comes from the fresh frozen set, run once on this version.
+- **What changed after v10**, each a general rule, measured with fresh runs:
+  - v11 / v11.1: claims get an `exception` status (the article lets the claim's rule fail in some case, e.g. "only with
+    X" while the article also allows it without X); extra requirements that do not break the claim count as met; the
+    main statement is checked first. A condition with a verified quote can no longer produce "not_addressed" (the code
+    used to override the model's own reading). First v11 wording was too broad (dev fell to 64/71: extra requirements
+    were treated as exceptions); narrowed in v11.1. Fixed hc01.
+  - Adaptive vote (see section 5). Fewer flips, not higher accuracy.
+  - v11.2: `pending` and `exception` are rejected in situations, and situations judge only the requirements the user
+    asked about. Cause found by replaying s08, s12, hs02 and hs07: the model used claim-only statuses or marked an
+    unasked requirement as unknown, which forced "unclear".
+  - v11.3 (dropped): an API-enforced JSON schema made the model truncate long quotes (screen: dev 68, held-out 43 with
+    a new refusal on hc15); without it dev 71, held-out 44. Kept as opt-in only.
 - Official hard-set score for `agent-v7` (v6 plus a general completeness rule for `ask`: answer every part of a
   multi-part question and list every step the article names; no test-specific hints): **67/71**
   (claims 34/36, situations 16/17, hard questions 17/18). One run.
@@ -76,7 +93,7 @@ Each item says what is wrong, the evidence, and a cheap fix. "Measured" means a 
 | Gap | Evidence | Fix |
 |---|---|---|
 | One vector per article blends topics in long articles | Art. 60 is 906 tokens, Art. 71 and 7 are also long and multi-topic. Measured retrieval is still hit@5 98.9%. | Not needed now; revisit only if a paragraph-level question fails. |
-| Paragraph numbers are stored but not used | `articles.json` keeps numbered paragraphs; citations carry only the article number. Paragraph numbers the model writes in its answer are not verified. | Compute the paragraph deterministically from the verified quote and show "Article 13, paragraph 3". |
+| ~~Paragraph numbers are stored but not used~~ (fixed) | The paragraph is now computed by code from the verified quote; the model's paragraph number is ignored. | Done. |
 
 ## 3. Embedding and retrieval
 | Gap | Evidence | Fix |
@@ -95,9 +112,10 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 | Gap | Evidence | Fix |
 |---|---|---|
 | Does not check the reasoning | s02 and c30: real quotes, wrong conclusion. | Cannot be solved by string checks; keep reporting accuracy honestly. |
-| No minimum quote length | In cached answers, 15 of 250 quotes have 3 words or fewer. | Require a minimum (for example 5 words) unless the article is that short. |
-| Numbers in the answer are not checked | 40 of 235 cached answers contain a number that is not in any cited article (many are the user's own numbers or article numbers, so not all are errors). | Check that each number in the answer appears in the cited text, the question, or is an article/paragraph reference. |
-| Paragraph numbers in the answer text are unchecked | See chunking. | Show a computed paragraph number instead. |
+| ~~No minimum quote length~~ (fixed) | Quotes need at least 4 words unless they are a complete sentence or the article is that short. | Done. |
+| ~~Numbers in the answer are not checked~~ (fixed) | Every number in the answer must appear in the cited text or the question, or be an article/paragraph reference; otherwise the answer is retried. | Done. |
+| ~~Paragraph numbers in the answer text are unchecked~~ (fixed) | See chunking. | Done. |
+| Condition statuses per mode | `pending` and `exception` are meant for claims only; in v11 the model used them in situations and the verdict became "unclear". | **Fixed in v11.2**: the verifier rejects them in situations and the model retries. An API-enforced JSON schema was tried (v11.3) and dropped: it made the model truncate long quotes (hc15: 1 of 3 correct with the schema, 3 of 3 without). Opt-in with `UNIAGENT_SCHEMA=1`. |
 | Refusals are not verified | The model decides when to refuse. Measured: 20/20 correct on our set. | Keep monitoring with near-miss unanswerable questions. |
 
 ## 5. Agent and runtime
@@ -106,27 +124,29 @@ Guarantees: cited articles exist and every quote appears word for word in the ci
 | Generation is not deterministic | No `temperature` is set. Between two runs, c19 changed from REFUSED to correct. The disk cache hides this during demos. | **Fixed in v5**: temperature 0. Two runs: 70/71 same verdict, 66/71 vs 64/71 correct. |
 | Checkpoints are written but never read | `.cache/agent_checkpoints.sqlite` is about 25 MB (166 runs); every run uses a random thread id; no resume, no human approval step, no conversation memory. | **Decision**: documented as an audit log only (no resume, no memory). Add memory only if follow-up questions are needed. |
 | Single-turn only | A follow-up like "and who appoints them?" has no context. | Add thread memory if wanted. |
-| Router accuracy not measured | `run_hard_eval --route` never run (about 70 calls). | Run once when quota allows. |
-| Free-tier limits | About 10 requests/minute, about 500/day. Auto mode can use 3 calls per query. | Pre-run demo questions so they are cached; keep forced modes for the demo. |
-| Privacy | The user's text is sent to Google's API; the free tier terms may allow product improvement use (check the current terms). | Do not enter real personal cases; mention in the talk. |
-| No "not legal advice" notice | Neither answers nor the console show one. | Add one line to the console banner and README. |
+| ~~Router accuracy not measured~~ (measured) | Dev 71/71, held-out 44/45 after tuning (see above). | Done. |
+| Run-to-run instability | The same input can get a different verdict on another run (temperature 0 does not make the thinking model deterministic). | **Adaptive vote** (`UNIAGENT_VOTES`, default 3): a second opinion on claim and situation verdicts, a third only when the first two disagree; every opinion must pass the verifier. Measured on v11.1: dev 69-71 with the vote vs 67-70 without; held-out 42-44 vs 43-44. It reduces flips; it does not raise accuracy. It cannot fix items the model gets wrong most of the time. |
+| API limits and cost | Free tier: about 10 requests/minute and 500/day. The project now runs on a paid key (4M tokens and 4K requests per minute). | Pacing is an environment setting (`UNIAGENT_MIN_INTERVAL`, default 6.5 s for the free tier); with `UNIAGENT_VOTES=1` the agent still fits the free tier. Pre-run demo questions so they are cached. |
+| Privacy | The user's text is sent to Google's API. Paid-tier terms differ from the free tier (check the current terms before quoting them). | Do not enter real personal cases; mention in the talk. |
+| ~~No "not legal advice" notice~~ (fixed) | The console banner and README say it is a study project, not legal advice. | Done. |
 | Input validation is minimal | By decision: only empty and too-long text are blocked. | None (chosen). |
 
 ## 6. Evaluation
 | Gap | Evidence | Fix |
 |---|---|---|
 | Labels written by us from the same corpus | No outside annotator. | Ask the user (done for wording) or a second reader for a sample. |
-| Small sets, single run | 71 hard items; no confidence intervals; one run per item. | Report counts, not percentages. Two runs done (see variance report). |
-| Hard sets are now a development set | v3 was tuned on them. | Build a held-out set (10-15 new claims/situations) and score only once. |
+| Small sets | 71 dev items, 45 held-out. | Every score has a 95% Wilson interval, versions are compared on identical items with an exact paired test, and noise is measured with 3 fresh runs per version. |
+| Dev and held-out are both partly used | Dev was tuned on; held-out failure ids were read from v9 on, and hc01, hc16, hs02 and hs07 informed the v11.x rules. | A fresh frozen set (`eval/fresh_*.jsonl`, 40 items from 21 articles no other set uses) was committed and pushed before any run; it is run once, on the final version. |
 | No real cross-article questions | h03, h04, h05, h13 are multi-part but single-article. | Parked task: write 8-10 questions needing 2-3 articles, score "all gold articles retrieved" and "cited". |
-| Keyword scoring is brittle | h16 correct but marked wrong (word "ხელშეუვალ"). | Keep the raw score official; review misses by hand. |
-| Gold list for s12 omits Art. 26 | It needs 71 and 26; the label has only 71. | Fix at the next label review. |
+| Keyword scoring could be brittle | Once in v4 (h16, word "ხელშეუვალ"). Checked on 2026-12-04 across every saved run: the only keyword-based miss is h05 (13 times), and each time the answer really omits the "more than one third of MPs" initiation step. | No change: loosening the scorer would only make it more lenient without evidence. Keep reviewing misses by hand. |
+| ~~Gold list for s12 omits Art. 26~~ (fixed) | Gold is now [26, 71]. | Done. |
 | Easy unanswerables | Many unanswerable questions are clearly off-topic. | Add more near-miss ones. |
-| Stale baseline rows | q20, q22, q23, q31, q32 in `eval/baseline_report.md` use old wording. | About 5 API calls to refresh. |
+| ~~Stale baseline rows~~ (fixed) | Refreshed with the v5 results. | Done. |
 
-## 7. Suggested order
-1. Temperature 0 and a second run to measure variance (cheap).
-2. Download the latest PDF, re-ingest, diff (corpus currency).
-3. Show verified paragraph numbers (deterministic, visible in the demo).
-4. Minimum quote length and numeric check (verifier).
-5. Held-out and cross-article sets, then router accuracy.
+## 7. Known limitations (not fixed on purpose)
+- **hc16** ("the President convenes the extraordinary session"): the article lets the President do it only at the request
+  of others; the model answers "supported" in every run. The v11.1 exception rule already names this pattern, so pushing
+  the prompt further for one held-out item would be tuning to the test.
+- **h05** (multi-step procedure): the answer sometimes leaves out the first step (who starts the no-confidence
+  procedure). A general completeness rule is already in the prompt; voting does not apply to free-text answers.
+- **The verifier checks quotes, not reasoning**: a real quote with a wrong conclusion passes (see section 4).

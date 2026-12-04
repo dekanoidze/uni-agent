@@ -1,0 +1,12 @@
+{
+  "prompt_version": "agent-v11.2",
+  "thinking": "MEDIUM",
+  "chunking": "article",
+  "model": "gemini-3.5-flash-lite",
+  "votes": 3,
+  "schema": false,
+  "cache": "off (fresh model calls)",
+  "min_interval_s": 0.5,
+  "mode_selection": "forced",
+  "date": "2026-12-04T22:11:30"
+}
