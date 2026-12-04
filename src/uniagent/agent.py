@@ -38,12 +38,14 @@ TOP_K = base.TOP_K
 MAX_RETRIES = 2
 MAX_INPUT_CHARS = 1500
 MAX_CONTEXT_ARTICLES = 8
-PROMPT_VERSION = "agent-v11.3"
+PROMPT_VERSION = "agent-v11.2"
 # Gemini 3.5 Flash-Lite thinks almost nothing by default ("minimal"); more thinking costs tokens and time, not requests.
 THINKING_LEVEL = os.getenv("UNIAGENT_THINKING", "medium").upper()  # MINIMAL | LOW | MEDIUM | HIGH | DEFAULT
 MIN_QUOTE_WORDS = 4
 # Opinions per claim/situation verdict (adaptive: the 3rd is asked only when the first two disagree). 1 turns voting off.
 VOTES = int(os.getenv("UNIAGENT_VOTES", "3"))
+# Off by default: with the API-enforced schema the model truncated long Georgian quotes, which then failed verification.
+USE_SCHEMA = os.getenv("UNIAGENT_SCHEMA", "0") == "1"
 # UNIAGENT_NO_CACHE=1 forces fresh model calls and leaves the cache untouched (variance runs).
 USE_CACHE = os.getenv("UNIAGENT_NO_CACHE", "") != "1"
 
@@ -410,7 +412,7 @@ def _json_config(mode: str | None = None):
     from google.genai import types
 
     cfg = dict(response_mime_type="application/json", temperature=0)
-    if mode in VERDICTS:
+    if mode in VERDICTS and USE_SCHEMA:
         cfg["response_json_schema"] = verdict_schema(mode)
     if THINKING_LEVEL != "DEFAULT":
         cfg["thinking_config"] = types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, THINKING_LEVEL))
@@ -436,7 +438,7 @@ def _extract_json(text: str) -> str:
 
 def _cache_path(*parts: object) -> Path:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    tag = [] if chunking_mode() == "article" else [f"chunking={chunking_mode()}"]
+    tag = ([] if chunking_mode() == "article" else [f"chunking={chunking_mode()}"]) + (["schema"] if USE_SCHEMA else [])
     key = hashlib.sha256("\0".join([PROMPT_VERSION, THINKING_LEVEL, *tag, *map(str, parts)]).encode("utf-8")).hexdigest()[:24]
     return CACHE_DIR / f"{key}.json"
 
